@@ -115,7 +115,7 @@ class MRIDataVolume(Dataset):
         mask_path = os.path.join(self.dataset_path, id_, patient_number + "_seg.nii.gz")
         mask = np.asarray(nib.load(mask_path).dataobj, dtype=float)
         mask[mask > 0.5] = (
-            1                                                                                    
+            1
         )
         mask[mask < 1] = 0
         mask = torch.from_numpy(mask)
@@ -255,7 +255,7 @@ class BratsDataset(Dataset):
 
         mask_path = os.path.join(self.dataset_path, id_, id_ + "_seg.nii.gz")
         mask = np.asarray(nib.load(mask_path).dataobj[:, :, slice], dtype=int)
-        mask[mask >= 1] = 1                                                  
+        mask[mask >= 1] = 1
         mask = torch.from_numpy(mask)
         mask = mask[None, :, :]
         if self.hist == True:

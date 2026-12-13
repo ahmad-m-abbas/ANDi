@@ -15,3 +15,4 @@ wandb/
 *.pth
 *.npz
 *.npy
+/models/

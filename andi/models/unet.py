@@ -44,7 +44,7 @@ class EMA:
         if type(model) in (
             nn.parallel.DataParallel,
             nn.parallel.DistributedDataParallel,
-        ):                                      
+        ):
             ema_model.load_state_dict(model.module.state_dict())
         else:
             ema_model.load_state_dict(model.state_dict())
@@ -67,8 +67,8 @@ class LRWarmupCosineDecay(LambdaLR):
     _type_
         lr
     """
-    
-    
+
+
 
     def __init__(
         self, optimizer, warmup_steps, steps_total, start_lr, target_lr, last_epoch=-1
@@ -105,7 +105,7 @@ class SelfAttention(nn.Module):
         self.size = size
         self.mha = nn.MultiheadAttention(
             channels, 4, batch_first=True
-        )                                                 
+        )
         self.ln = nn.LayerNorm([channels])
         self.ff_self = nn.Sequential(
             nn.LayerNorm([channels]),
@@ -136,9 +136,9 @@ class DoubleConv(nn.Module):
         self.double_conv = nn.Sequential(
             nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=1, bias=False),
             nn.GroupNorm(1, out_channels),
-                       
-                                                                                         
-                                           
+
+
+
         )
 
     def forward(self, x):
@@ -194,18 +194,18 @@ class UNet(nn.Module):
         super().__init__()
         self.device = device
         self.time_dim = time_dim
-        self.inc = DoubleConv(c_in, 32)               
+        self.inc = DoubleConv(c_in, 32)
         self.inc2 = DoubleConv(32, 32, residual=True)
         self.down1 = Down(32, 64)
-        self.down2 = Down(64, 128)               
-        self.sa1 = SelfAttention(128, int(img_size / 4))                    
+        self.down2 = Down(64, 128)
+        self.sa1 = SelfAttention(128, int(img_size / 4))
         self.down3 = Down(128, 256)
         self.sa2 = SelfAttention(256, int(img_size / 8))
         self.down4 = Down(256, 256)
         self.sa3 = SelfAttention(256, int(img_size / 16))
 
         self.bot1 = DoubleConv(256, 512)
-                                        
+
         self.bot3 = DoubleConv(512, 256)
 
         self.sa4 = SelfAttention(256,int(img_size / 16))
@@ -239,7 +239,7 @@ class UNet(nn.Module):
         x5 = self.sa3(x5)
 
         x5 = self.bot1(x5)
-                          
+
         x5 = self.bot3(x5)
 
         x = self.sa4(x5)
@@ -274,7 +274,7 @@ class UNet_conditional(UNet):
             self.label_emb = nn.Embedding(num_classes, time_dim)
 
     def forward(self, x, t, y):
-                                               
+
         t = t.unsqueeze(-1).type(x.dtype)
         t = self.pos_encoding(t, self.time_dim)
 

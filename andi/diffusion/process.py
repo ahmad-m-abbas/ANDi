@@ -13,7 +13,7 @@ import baselines.simplex_noise
 class Diffusion:
     def __init__(self, noise_steps, img_size, beta_start, beta_end, device):
         self.noise_steps = noise_steps
-        
+
         self.beta = self.linear_noise_schedule(beta_start, beta_end).to(device)
         self.alpha = 1.0 - self.beta
         self.alpha_hat = torch.cumprod(self.alpha, dim=0)
@@ -231,7 +231,7 @@ class Diffusion:
         """
         if stop == None:
             stop = self.noise_steps
-        if start == 0:                                                
+        if start == 0:
             start = 1
         num_images = images.shape[0]
         model.eval()
@@ -246,7 +246,7 @@ class Diffusion:
                 )
             ).to(self.device)
 
-                                      
+
             for i in tqdm(reversed(range(start, stop)), position=0):
                 t = (torch.ones(num_images) * i).long().to(self.device)
                 x_t, noise = self.noise_images(images, t, pyramid=pyramid, discount=discount)
@@ -287,7 +287,7 @@ class Diffusion:
         """
         if stop is None:
             stop = self.noise_steps
-        if start == 0:                                                
+        if start == 0:
             start = 1
         num_images = images.shape[0]
         model.eval()
@@ -347,7 +347,7 @@ class Diffusion:
         """
         if stop is None:
             stop = self.noise_steps
-        if start == 0:                                                
+        if start == 0:
             start = 1
         num_images = images.shape[0]
         model.eval()

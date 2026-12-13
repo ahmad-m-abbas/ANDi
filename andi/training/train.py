@@ -24,6 +24,8 @@ os.environ["WANDB__SERVICE_WAIT"] = "300"
 
 
 def train(conf):
+    if not torch.cuda.is_available():
+        raise RuntimeError("Training requires Bender CUDA")
     make_dicts(conf["run_name"])
     kwargs = DistributedDataParallelKwargs(find_unused_parameters=True)
     accelerator = Accelerator(kwargs_handlers=[kwargs])
@@ -31,7 +33,7 @@ def train(conf):
 
     if (
         conf["simplex"] and conf["pyramid"] == True
-    ):                                       
+    ):
         conf["simplex"] = False
         conf["pyramid"] = False
 
@@ -46,7 +48,7 @@ def train(conf):
     )
     optimizer = optim.AdamW(
         model.parameters(), lr=1
-    )                                                       
+    )
 
     mse = nn.MSELoss()
     diffusion = Diffusion(
@@ -58,7 +60,7 @@ def train(conf):
     )
     ema = EMA(conf["ema_decay"])
     ema_model = copy.deepcopy(model).eval().requires_grad_(False)
-                                   
+
 
     if conf["train_continue"] == True:
         conf["target_lr"] = conf["start_lr"]
@@ -70,7 +72,7 @@ def train(conf):
         ema_model.load_state_dict(ckpt)
         ema_model.eval().requires_grad_(False)
 
-                                  
+
     scheduler = LRWarmupCosineDecay(
         optimizer,
         int(conf["warmup_steps"] * number_of_steps),
@@ -86,7 +88,7 @@ def train(conf):
         logging.info(f"Starting epoch {epoch}:")
         pbar = tqdm(dataloader) if accelerator.is_main_process else dataloader
         for i, (images) in enumerate(pbar):
-            images = (images * 2) - 1                 
+            images = (images * 2) - 1
             t = diffusion.sample_timesteps(images.shape[0]).to(device)
             x_t, noise = diffusion.noise_images(
                 images, t, simplex=conf["simplex"], pyramid=conf["pyramid"], discount=conf['discount']
@@ -139,8 +141,10 @@ def train(conf):
 
 
 def main():
+    if not torch.cuda.is_available():
+        raise RuntimeError("Training requires Bender CUDA")
     torch.backends.cudnn.benchmark = (
-        True                                                     
+        True
     )
     with open("./conf/train.yml", "r") as file_object:
         conf = yaml.load(file_object, Loader=yaml.SafeLoader)

@@ -13,7 +13,7 @@ from PIL import Image
 
 
 def plot_images(images, mode="RGB"):
-    if mode == "L":                        
+    if mode == "L":
         batch_size = images.shape[0]
         channels = images.shape[1]
         images = images.reshape(
@@ -48,7 +48,7 @@ def plot_images(images, mode="RGB"):
 
 
 def save_images(images, path, mode="RGB", **kwargs):
-    if mode == "L":                        
+    if mode == "L":
         batch_size = images.shape[0]
         channels = images.shape[1]
         images = images.reshape(
@@ -80,7 +80,7 @@ def upload_images(images, mode="RGB", **kwargs):
     numpy.array
         The array that can be uploaded to wandb
     """
-    if mode == "L":                        
+    if mode == "L":
         batch_size = images.shape[0]
         channels = images.shape[1]
         images = images.reshape(

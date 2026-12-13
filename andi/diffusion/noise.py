@@ -25,7 +25,7 @@ def coarse_noise(n, channels, device, noise_size=16, noise_std=0.2, image_size=1
         antialias=False,
         align_corners=True,
     )
-                                                     
+
     roll_x = random.choice(range(image_size))
     roll_y = random.choice(range(image_size))
     noise = torch.roll(noise, shifts=[roll_x, roll_y], dims=[2, 3])
@@ -38,28 +38,28 @@ def pyramid_noise_like(n, channels, image_size, discount, device):
     w = image_size
     h = image_size
     for i in range(10):
-        r = random.random() * 2 + 2                                
+        r = random.random() * 2 + 2
         w, h = max(1, int(w / (r**i))), max(1, int(h / (r**i)))
         noise += u(torch.randn(n, channels, w, h).to(device)) * discount**i
         if w == 1 or h == 1:
-            break                            
-    return noise / noise.std()                                        
+            break
+    return noise / noise.std()
 
 
 def random_transform_vectorized(tensor):
-                                           
+
     angles = torch.randint(0, 24, (tensor.size(0),)) * 15
     sliced_tensor = torch.stack(
         [tf.rotate(tensor[i, :, :, :], angles[i].item()) for i in range(tensor.size(0))]
     )
 
-                                                 
+
     flip_h = torch.rand(sliced_tensor.size(0)) < 0.5
     for i in range(sliced_tensor.size(0)):
         if flip_h[i]:
             sliced_tensor[i, :, :, :] = tf.hflip(sliced_tensor[i, :, :, :])
 
-                                               
+
     flip_v = torch.rand(sliced_tensor.size(0)) < 0.5
     for i in range(sliced_tensor.size(0)):
         if flip_v[i]:
