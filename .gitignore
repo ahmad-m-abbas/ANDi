@@ -1,0 +1,17 @@
+.DS_Store
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.netrc
+/data/
+/results/
+/checkpoints/
+/pyramid/
+/runs/
+wandb/
+*.pt
+*.pth
+*.npz
+*.npy
