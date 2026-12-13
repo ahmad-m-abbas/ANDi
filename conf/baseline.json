@@ -1,0 +1,21 @@
+{
+  "dataset_path": "/home/s92aabba/ANDi-bender/data/BraTS21",
+  "checkpoint": "/home/s92aabba/ANDi-bender/checkpoints/232_ema_ckpt.pt",
+  "seed": 73,
+  "protocol": "author-evaluation",
+  "slice_batch": 155,
+  "batch_size": 1,
+  "workers": 2,
+  "size": 128,
+  "start": 75,
+  "stop": 200,
+  "noise_steps": 1000,
+  "beta_start": 0.0001,
+  "beta_end": 0.02,
+  "pyramid": false,
+  "gmean": true,
+  "max": true,
+  "training_seed": null,
+  "hourly_rate": 0.0,
+  "cost_currency": "unspecified; zero rate is unpriced"
+}
