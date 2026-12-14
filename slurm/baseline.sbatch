@@ -17,17 +17,10 @@ set -eo pipefail
 runtime=${1:?Pass source checkout path}
 phase=${2:?Pass preflight or evaluate}
 run_id=${3:?Pass new run identity}
-gate=${4:--}
-protocol=${5:-author-evaluation}
-slice_batch=${6:-155}
+checkpoint=${4:-/home/s92aabba/ANDi-bender/checkpoints/232_ema_ckpt.pt}
+data=${5:-/home/s92aabba/ANDi-bender/data/BraTS21}
 cd "$runtime"
 source slurm/environment.sh
-mountpoint -q /local/nvme
 nvidia-smi --query-gpu=name,ecc.errors.uncorrected.volatile.total --format=csv
-gate_arguments=()
-if [[ "$phase" == evaluate ]]; then
-    test "$gate" != -
-    gate_arguments=(--gate "$gate")
-fi
-python -u -m andi.runtime.baseline "$phase" --config conf/baseline.json --run-id "$run_id" --protocol "$protocol" --slice-batch "$slice_batch" --wandb offline "${gate_arguments[@]}"
+python -u -m andi.runtime.bender "$phase" --run-id "$run_id" --checkpoint "$checkpoint" --data "$data" --wandb offline
 BENDER

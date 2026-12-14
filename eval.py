@@ -1,4 +1,5 @@
-from andi.runtime.baseline import main
+from andi.evaluation.evaluate import *
+
 
 if __name__ == "__main__":
     main()

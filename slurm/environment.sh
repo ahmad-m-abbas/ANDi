@@ -11,3 +11,8 @@ export PYTHONPATH="$andi_site_packages${PYTHONPATH:+:$PYTHONPATH}"
 export OMP_NUM_THREADS=4 MPLBACKEND=Agg PYTHONDONTWRITEBYTECODE=1
 export ACCELERATE_MIXED_PRECISION=no
 export WANDB_BASE_URL=https://api.forge.coreweave.com
+export XDG_CACHE_HOME="${TMPDIR:-/tmp}/andi-bender-$(id -u)"
+export WANDB_CACHE_DIR="$XDG_CACHE_HOME/wandb"
+export MPLCONFIGDIR="$XDG_CACHE_HOME/matplotlib"
+export NUMBA_CACHE_DIR="$XDG_CACHE_HOME/numba"
+mkdir -p "$WANDB_CACHE_DIR" "$MPLCONFIGDIR" "$NUMBA_CACHE_DIR"
