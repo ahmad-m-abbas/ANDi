@@ -100,6 +100,10 @@ def main():
                 else:
                     anomaly_map = torch.mean(my_volume, dim=1)
 
+                if "anomaly_map_output" in conf:
+                    np.save(conf["anomaly_map_output"], anomaly_map.numpy(), allow_pickle=False)
+                    np.save(conf["label_output"], my_labels.numpy(), allow_pickle=False)
+
                 anomaly_map_mf = torch.clone(anomaly_map)
                 anomaly_map_mf = median_filter_3D(
                     anomaly_map_mf, kernelsize=conf["kernel_size"]

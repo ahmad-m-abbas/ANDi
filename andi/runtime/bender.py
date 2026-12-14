@@ -46,7 +46,8 @@ def main():
         with split.open("w", newline="") as stream:
             csv.writer(stream).writerows(rows)
     config.update(model=str(checkpoint), dataset_path=str(data), path_to_csv=str(split),
-                  output=str(output / "ANDi.csv"), output_mf=str(output / "ANDi_mf.csv"))
+                  output=str(output / "ANDi.csv"), output_mf=str(output / "ANDi_mf.csv"),
+                  anomaly_map_output=str(output / "anomaly_maps.npy"), label_output=str(output / "labels.npy"))
     (output / "conf/eval.yml").write_text(yaml.safe_dump(config, sort_keys=False))
     record = dict(status="running", phase=args.phase, checkpoint=str(checkpoint), config=config,
                   subjects=[row[0] for row in rows[1:]], gpu=torch.cuda.get_device_name(),
