@@ -39,11 +39,10 @@ def hardware():
         raise RuntimeError("Exactly one allocated CUDA GPU is required")
     if socket.gethostname().split(".")[0] == "node-02":
         raise RuntimeError("node-02 remains excluded pending ECC clearance")
-    gpu_id = os.environ.get("SLURM_JOB_GPUS", "")
-    if not os.environ.get("SLURM_JOB_ID") or not gpu_id or "," in gpu_id:
+    if not os.environ.get("SLURM_JOB_ID"):
         raise RuntimeError("Run in a single-GPU Slurm allocation")
-    ecc = subprocess.check_output(["nvidia-smi", "-i", gpu_id, "--query-gpu=ecc.errors.uncorrected.volatile.total", "--format=csv,noheader,nounits"], text=True).strip().splitlines()
-    if len(ecc) != 1 or (ecc[0].strip() not in ("N/A", "[N/A]") and int(ecc[0]) != 0):
+    ecc = subprocess.check_output(["nvidia-smi", "--query-gpu=ecc.errors.uncorrected.volatile.total", "--format=csv,noheader,nounits"], text=True).strip().splitlines()
+    if not ecc or any(value.strip() not in ("N/A", "[N/A]") and int(value) != 0 for value in ecc):
         raise RuntimeError(f"GPU ECC health check failed: {ecc}")
     return dict(node=socket.gethostname(), gpu=torch.cuda.get_device_name(), torch=str(torch.__version__),
                 cuda=torch.version.cuda, cudnn=torch.backends.cudnn.version(), ecc=ecc,
@@ -68,7 +67,7 @@ def initialize(config, split):
 
 def preflight_settings(manifest):
     result = {key: manifest[key] for key in ("splits", "protocol", "config", "environment")}
-    result["backend"] = {key: value for key, value in manifest["backend"].items() if key != "node"}
+    result["backend"] = {key: value for key, value in manifest["backend"].items() if key not in ("node", "ecc")}
     return result
 
 

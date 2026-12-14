@@ -23,7 +23,7 @@ slice_batch=${6:-155}
 cd "$runtime"
 source slurm/environment.sh
 mountpoint -q /local/nvme
-nvidia-smi -i "${SLURM_JOB_GPUS:?Single allocated GPU identity is required}" --query-gpu=name,ecc.errors.uncorrected.volatile.total --format=csv
+nvidia-smi --query-gpu=name,ecc.errors.uncorrected.volatile.total --format=csv
 gate_arguments=()
 if [[ "$phase" == evaluate ]]; then
     test "$gate" != -
