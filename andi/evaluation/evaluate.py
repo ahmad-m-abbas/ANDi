@@ -12,6 +12,88 @@ from andi.models.unet import *
 from andi.utils import *
 
 
+@torch.no_grad()
+def score_maps(anomaly_map, my_labels, conf):
+    threshold_test = [
+        round(x, 3)
+        for x in np.arange(conf["thr_start"], conf["thr_end"], conf["thr_step"])
+    ]
+
+    dice_scores = {i: [] for i in threshold_test}
+
+    dice_scores_mf = {i: [] for i in threshold_test}
+
+    my_auprs = {i: [] for i in ["aupr no median", "aupr"]}
+
+    anomaly_map_mf = torch.clone(anomaly_map)
+    anomaly_map_mf = median_filter_3D(
+        anomaly_map_mf, kernelsize=conf["kernel_size"]
+    )
+    my_labels = my_labels.contiguous()
+    anomaly_map = norm_tensor(anomaly_map)
+    anomaly_map_mf = norm_tensor(anomaly_map_mf)
+
+    anomaly_map = anomaly_map.contiguous()
+    anomaly_map_mf = anomaly_map_mf.contiguous()
+    aupr = average_precision_score(my_labels.view(-1), anomaly_map.view(-1))
+    my_auprs["aupr no median"].extend([aupr])
+    aupr = average_precision_score(
+        my_labels.view(-1), anomaly_map_mf.view(-1)
+    )
+    my_auprs["aupr"].extend([aupr])
+    for key in dice_scores:
+        segmentation = torch.where(anomaly_map > key, 1.0, 0.0)
+        segmentation = segmentation.type(torch.bool)
+        segmentation_mf = torch.where(anomaly_map_mf > key, 1.0, 0.0)
+        segmentation_mf = segmentation_mf.type(torch.bool)
+        dice_scores[key].extend(
+            [float(x) for x in dice(segmentation, my_labels)]
+        )
+        dice_scores[key] = np.mean(np.asarray(dice_scores[key]))
+        dice_scores_mf[key].extend(
+            [float(x) for x in dice(segmentation_mf, my_labels)]
+        )
+        dice_scores_mf[key] = np.mean(np.asarray(dice_scores_mf[key]))
+
+    yen_segmentation = torch.zeros_like(anomaly_map)
+    struc = generate_binary_structure(conf["rank"], conf["connectivity"])
+
+    for j, volume in enumerate(anomaly_map):
+        thr = threshold_yen(volume.numpy())
+        segmentation = torch.where(volume > thr, 1.0, 0.0)
+        yen_segmentation[j] = segmentation
+    yen_segmentation = bin_dilation(yen_segmentation, struc)
+    dice_scores["yen"] = []
+    dice_scores["yen"].extend(
+        [float(x) for x in dice(yen_segmentation, my_labels)]
+    )
+    dice_scores["yen"] = np.mean(np.asarray(dice_scores["yen"]))
+
+    for j, volume in enumerate(anomaly_map_mf):
+        thr = threshold_yen(volume.numpy())
+        segmentation = torch.where(volume > thr, 1.0, 0.0)
+        yen_segmentation[j] = segmentation
+    yen_segmentation = bin_dilation(yen_segmentation, struc)
+    dice_scores_mf["yen"] = []
+    dice_scores_mf["yen"].extend(
+        [float(x) for x in dice(yen_segmentation, my_labels)]
+    )
+    dice_scores_mf["yen"] = np.mean(np.asarray(dice_scores_mf["yen"]))
+
+    dice_scores["AUPRC"] = my_auprs["aupr no median"][0]
+    dice_scores_mf["AUPRC"] = my_auprs["aupr"][0]
+    df = pd.DataFrame.from_dict(
+        dice_scores, orient="index", columns=["value"]
+    )
+    df.index.name = "thr"
+    df_mf = pd.DataFrame.from_dict(
+        dice_scores_mf, orient="index", columns=["value"]
+    )
+    df_mf.index.name = "thr"
+    df.to_csv(conf["output"])
+    df_mf.to_csv(conf["output_mf"])
+
+
 def main():
     with open("./conf/eval.yml", "r") as file_object:
         conf = yaml.load(file_object, Loader=yaml.SafeLoader)
@@ -39,14 +121,6 @@ def main():
 
         model, dataloader = accelerator.prepare(model, dataloader)
         pbar = tqdm(dataloader)
-        threshold_test = [
-            round(x, 3)
-            for x in np.arange(conf["thr_start"], conf["thr_end"], conf["thr_step"])
-        ]
-
-        dice_scores = {i: [] for i in threshold_test}
-        dice_scores_mf = {i: [] for i in threshold_test}
-        my_auprs = {i: [] for i in ["aupr no median", "aupr"]}
 
         with torch.no_grad():
             my_volume = []
@@ -104,73 +178,7 @@ def main():
                     np.save(conf["anomaly_map_output"], anomaly_map.numpy(), allow_pickle=False)
                     np.save(conf["label_output"], my_labels.numpy(), allow_pickle=False)
 
-                anomaly_map_mf = torch.clone(anomaly_map)
-                anomaly_map_mf = median_filter_3D(
-                    anomaly_map_mf, kernelsize=conf["kernel_size"]
-                )
-                my_labels = my_labels.contiguous()
-                anomaly_map = norm_tensor(anomaly_map)
-                anomaly_map_mf = norm_tensor(anomaly_map_mf)
-
-                anomaly_map = anomaly_map.contiguous()
-                anomaly_map_mf = anomaly_map_mf.contiguous()
-                aupr = average_precision_score(my_labels.view(-1), anomaly_map.view(-1))
-                my_auprs["aupr no median"].extend([aupr])
-                aupr = average_precision_score(
-                    my_labels.view(-1), anomaly_map_mf.view(-1)
-                )
-                my_auprs["aupr"].extend([aupr])
-                for key in dice_scores:
-                    segmentation = torch.where(anomaly_map > key, 1.0, 0.0)
-                    segmentation = segmentation.type(torch.bool)
-                    segmentation_mf = torch.where(anomaly_map_mf > key, 1.0, 0.0)
-                    segmentation_mf = segmentation_mf.type(torch.bool)
-                    dice_scores[key].extend(
-                        [float(x) for x in dice(segmentation, my_labels)]
-                    )
-                    dice_scores[key] = np.mean(np.asarray(dice_scores[key]))
-                    dice_scores_mf[key].extend(
-                        [float(x) for x in dice(segmentation_mf, my_labels)]
-                    )
-                    dice_scores_mf[key] = np.mean(np.asarray(dice_scores_mf[key]))
-
-                yen_segmentation = torch.zeros_like(anomaly_map)
-                struc = generate_binary_structure(conf["rank"], conf["connectivity"])
-
-                for j, volume in enumerate(anomaly_map):
-                    thr = threshold_yen(volume.numpy())
-                    segmentation = torch.where(volume > thr, 1.0, 0.0)
-                    yen_segmentation[j] = segmentation
-                yen_segmentation = bin_dilation(yen_segmentation, struc)
-                dice_scores["yen"] = []
-                dice_scores["yen"].extend(
-                    [float(x) for x in dice(yen_segmentation, my_labels)]
-                )
-                dice_scores["yen"] = np.mean(np.asarray(dice_scores["yen"]))
-
-                for j, volume in enumerate(anomaly_map_mf):
-                    thr = threshold_yen(volume.numpy())
-                    segmentation = torch.where(volume > thr, 1.0, 0.0)
-                    yen_segmentation[j] = segmentation
-                yen_segmentation = bin_dilation(yen_segmentation, struc)
-                dice_scores_mf["yen"] = []
-                dice_scores_mf["yen"].extend(
-                    [float(x) for x in dice(yen_segmentation, my_labels)]
-                )
-                dice_scores_mf["yen"] = np.mean(np.asarray(dice_scores_mf["yen"]))
-
-                dice_scores["AUPRC"] = my_auprs["aupr no median"][0]
-                dice_scores_mf["AUPRC"] = my_auprs["aupr"][0]
-                df = pd.DataFrame.from_dict(
-                    dice_scores, orient="index", columns=["value"]
-                )
-                df.index.name = "thr"
-                df_mf = pd.DataFrame.from_dict(
-                    dice_scores_mf, orient="index", columns=["value"]
-                )
-                df_mf.index.name = "thr"
-                df.to_csv(conf["output"])
-                df_mf.to_csv(conf["output_mf"])
+                score_maps(anomaly_map, my_labels, conf)
 
 
 if __name__ == "__main__":
