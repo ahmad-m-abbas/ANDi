@@ -1,0 +1,11 @@
+start: 75
+stop: 200
+budgets: [10, 25, 50, 75]
+random_seeds: [73, 74, 75]
+edge_subsets: true
+seed: 73
+slice_batch: 8
+calibration_subjects: 8
+timing_subjects: 8
+noise_subjects: 2
+noise_seeds: [73, 1073]

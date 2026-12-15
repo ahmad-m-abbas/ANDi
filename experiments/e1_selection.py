@@ -1,0 +1,15 @@
+import numpy as np
+
+
+def spaced(start, end, budget, coordinate):
+    available = list(range(start, end + 1))
+    selected = []
+    for target in np.linspace(coordinate[start], coordinate[end], budget):
+        closest = min(available, key=lambda i: (abs(coordinate[i] - target), i))
+        selected.append(closest)
+        available.remove(closest)
+    return sorted(selected)
+
+
+def uniform(base, budget, alpha):
+    return spaced(base[0], base[-1], budget, np.arange(len(alpha)))
