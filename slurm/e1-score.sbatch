@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=andi-e1-replay
+#SBATCH --job-name=andi-e1-score
 #SBATCH --partition=A40short
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
