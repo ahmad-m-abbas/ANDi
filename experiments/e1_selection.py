@@ -13,3 +13,7 @@ def spaced(start, end, budget, coordinate):
 
 def uniform(base, budget, alpha):
     return spaced(base[0], base[-1], budget, np.arange(len(alpha)))
+
+
+def noise_fraction(base, budget, alpha):
+    return spaced(base[0], base[-1], budget, 1 - alpha)
