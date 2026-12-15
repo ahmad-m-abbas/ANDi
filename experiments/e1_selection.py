@@ -21,3 +21,7 @@ def noise_fraction(base, budget, alpha):
 
 def log_snr(base, budget, alpha):
     return spaced(base[0], base[-1], budget, np.log(alpha / (1 - alpha)))
+
+
+def random_subset(base, budget, seed):
+    return sorted(np.random.default_rng(seed).choice(base, size=budget, replace=False).tolist())
