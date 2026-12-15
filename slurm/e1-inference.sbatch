@@ -15,13 +15,12 @@ export PATH=/usr/bin:/bin
 exec /bin/bash -l -s -- "$@" <<'BENDER'
 set -eo pipefail
 runtime=${1:?Pass frozen runtime}
-phase=${2:?Pass preflight, calibrate, validate, test, timing or noise}
+phase=${2:?Pass preflight, calibrate, validate, test or timing}
 output=${3:?Pass external output directory}
 shift 3
-case "$phase" in preflight|calibrate|validate|test|timing|noise) ;; *) exit 2 ;; esac
+case "$phase" in preflight|calibrate|validate|test|timing) ;; *) exit 2 ;; esac
 cd "$runtime"
 source slurm/environment.sh
-export CUBLAS_WORKSPACE_CONFIG=:4096:8
 nvidia-smi --query-gpu=name,ecc.errors.uncorrected.volatile.total --format=csv
 python -u -m experiments.e1 "$phase" --config conf/e1.yml --output "$output" "$@"
 BENDER

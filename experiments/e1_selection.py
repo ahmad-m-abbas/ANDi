@@ -48,7 +48,7 @@ def candidates(conf, alpha, correlation):
         if conf['edge_subsets']:
             family[f'k{budget}_low'] = base[:budget]
             family[f'k{budget}_high'] = base[-budget:]
-        for seed in conf['random_seeds']:
+        for seed in conf['random_subset_seeds']:
             family[f'k{budget}_random{seed}'] = random_subset(base, budget, seed)
         configs.update(family)
         groups[f'k{budget}'] = list(family)

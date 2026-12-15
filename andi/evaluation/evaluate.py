@@ -94,6 +94,23 @@ def score_maps(anomaly_map, my_labels, conf):
     df_mf.to_csv(conf["output_mf"])
 
 
+def load_model(conf, device):
+    model = UNet().to(device=device)
+    model.load_state_dict(torch.load(conf["model"]), strict=True)
+    diffusion = Diffusion(
+        noise_steps=conf["noise_steps"], img_size=conf["size"],
+        beta_start=conf["beta_start"], beta_end=conf["beta_end"], device=device,
+    )
+    return model, diffusion
+
+
+def image_batches(image, conf):
+    image = (image * 2) - 1
+    image = torch.permute(image, (0, 4, 1, 2, 3))
+    image = image.view(-1, image.shape[2], image.shape[3], image.shape[4])
+    return torch.split(image, conf["size_splits"])
+
+
 def main():
     with open("./conf/eval.yml", "r") as file_object:
         conf = yaml.load(file_object, Loader=yaml.SafeLoader)
@@ -102,17 +119,7 @@ def main():
         kwargs = DistributedDataParallelKwargs(find_unused_parameters=True)
         accelerator = Accelerator(kwargs_handlers=[kwargs])
         device = accelerator.device
-        model = UNet().to(device=device)
-        ckpt = torch.load(conf["model"])
-
-        model.load_state_dict(ckpt)
-        diffusion = Diffusion(
-            noise_steps=conf["noise_steps"],
-            img_size=conf["size"],
-            beta_start=conf["beta_start"],
-            beta_end=conf["beta_end"],
-            device=device,
-        )
+        model, diffusion = load_model(conf, device)
         dataloader = MRI_Volume(
             conf,
             hist=False,
@@ -126,13 +133,9 @@ def main():
             my_volume = []
             my_labels = []
             for i, (image, label) in enumerate(pbar):
-                image = (image * 2) - 1
                 num_volumes = image.shape[0]
                 num_slices = image.shape[4]
-
-                image = torch.permute(image, (0, 4, 1, 2, 3))
-                image = image.view(-1, image.shape[2], image.shape[3], image.shape[4])
-                split = torch.split(image, conf["size_splits"])
+                split = image_batches(image, conf)
                 dts_list = []
                 for my_tensor in split:
                     dts = diffusion.normative_diffusion(
