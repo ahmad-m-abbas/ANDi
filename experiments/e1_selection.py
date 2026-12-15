@@ -17,3 +17,7 @@ def uniform(base, budget, alpha):
 
 def noise_fraction(base, budget, alpha):
     return spaced(base[0], base[-1], budget, 1 - alpha)
+
+
+def log_snr(base, budget, alpha):
+    return spaced(base[0], base[-1], budget, np.log(alpha / (1 - alpha)))
