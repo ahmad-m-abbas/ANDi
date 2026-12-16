@@ -62,6 +62,8 @@ def verify_output(args):
 
 
 def verify_configuration(args, conf):
+    if getattr(args, 'resume', False) and args.stage != 'select':
+        raise ValueError('CSV resume is supported only for validation selection')
     verify_range(conf)
     verify_author_protocol(conf)
     verify_subject_counts(conf)
@@ -140,8 +142,13 @@ def freeze_selection(conf, design, subjects, results):
 def run_select(args, conf):
     design = read_json(args.output / 'candidates.json')
     subjects = subject_ids(conf, 'val')[conf['calibration_subjects']:]
+    if read_json(args.output / 'validation/design.json') != dict(subjects=subjects, configs=design['configs']):
+        raise ValueError('Validation subjects or schedules differ from the saved scoring design')
+    if design['fitting_subjects'] != subject_ids(conf, 'val')[:conf['calibration_subjects']]:
+        raise ValueError('Correlation fitting subjects differ from the saved design')
     results = score_saved_maps(conf, args.output / 'validation', subjects, design['configs'],
-                               args.output / 'validation/metrics', SHAPE, kernels=(5,))
+                               args.output / 'validation/metrics', SHAPE, kernels=(5,),
+                               resume=getattr(args, 'resume', False))
     ensure_json(args.output / 'frozen.json', freeze_selection(conf, design, subjects, results))
 
 

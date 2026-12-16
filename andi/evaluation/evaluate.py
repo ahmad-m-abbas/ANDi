@@ -1,6 +1,9 @@
 __author__ = "Alexander Frotscher"
 __email__ = "alexander.frotscher@student.uni-tuebingen.de"
 
+import shutil
+import tempfile
+
 import yaml
 from accelerate import Accelerator, DistributedDataParallelKwargs
 from scipy.ndimage import generate_binary_structure
@@ -95,29 +98,65 @@ def score_maps(anomaly_map, my_labels, conf):
     df_mf.to_csv(conf["output_mf"])
 
 
-def score_saved_maps(conf, root, ids, configs, destination, shape, kernels=(3, 5)):
-    labels = np.empty((len(ids), *shape), dtype=bool)
-    for i, subject in enumerate(ids):
-        with np.load(root / f'{subject}.npz', allow_pickle=False) as saved:
-            labels[i] = np.unpackbits(saved['label']).reshape(shape)
+def read_score_csv(conf, path):
+    if not path.read_bytes().endswith(b'\n'):
+        raise ValueError(f'Incomplete score CSV: {path}')
+    table = pd.read_csv(path, dtype={'thr': str})
+    expected = [str(round(x, 3)) for x in np.arange(conf['thr_start'], conf['thr_end'], conf['thr_step'])]
+    if list(table.columns) != ['thr', 'value'] or table['thr'].tolist() != expected + ['yen', 'AUPRC']:
+        raise ValueError(f'Incomplete score CSV: {path}')
+    values = table['value'].to_numpy(dtype=float)
+    if not np.isfinite(values).all() or np.any((values < 0) | (values > 1)):
+        raise ValueError(f'Invalid score CSV: {path}')
+    return dict(auprc=float(values[-1]), dice=float(values[-2]), ceiling_dice=float(values[:-2].max()))
+
+
+def cached_scores(conf, output, kernels):
+    paths = {0: output / 'ANDi.csv', **{k: output / f'ANDi_mf{k}.csv' for k in kernels}}
+    try:
+        return {str(k): read_score_csv(conf, path) for k, path in paths.items()}
+    except (OSError, ValueError, pd.errors.ParserError, pd.errors.EmptyDataError):
+        return None
+
+
+def preserve_score_csvs(output, kernels):
+    paths = [output / 'ANDi.csv', *[output / f'ANDi_mf{k}.csv' for k in kernels]]
+    existing = [path for path in paths if path.exists()]
+    if existing:
+        archive = tempfile.mkdtemp(prefix='incomplete-', dir=output)
+        for path in existing:
+            shutil.copy2(path, archive)
+
+
+def score_saved_maps(conf, root, ids, configs, destination, shape, kernels=(3, 5), resume=False):
     results = {}
+    labels = None
     for name in configs:
+        output = destination / name
+        output.mkdir(parents=True, exist_ok=True)
+        cached = cached_scores(conf, output, kernels) if resume else None
+        if cached is not None:
+            results[name] = cached
+            print(f'Reusing complete score CSVs: {name}', flush=True)
+            continue
+        if resume:
+            preserve_score_csvs(output, kernels)
+        if labels is None:
+            labels = np.empty((len(ids), *shape), dtype=bool)
+            for i, subject in enumerate(ids):
+                with np.load(root / f'{subject}.npz', allow_pickle=False) as saved:
+                    labels[i] = np.unpackbits(saved['label']).reshape(shape)
         maps = np.empty((len(ids), *shape), np.float32)
         for i, subject in enumerate(ids):
             with np.load(root / f'{subject}.npz', allow_pickle=False) as saved:
                 maps[i] = saved[name]
-        output = destination / name
-        output.mkdir(parents=True, exist_ok=True)
         results[name] = {}
         for kernel in kernels:
             scoring = conf | dict(kernel_size=kernel, output=str(output / 'ANDi.csv'),
                                   output_mf=str(output / f'ANDi_mf{kernel}.csv'))
             score_maps(torch.from_numpy(maps), torch.from_numpy(labels), scoring)
             for key, path in [(0, output / 'ANDi.csv'), (kernel, output / f'ANDi_mf{kernel}.csv')]:
-                table = pd.read_csv(path, index_col='thr')['value']
-                thresholds = table.drop(['AUPRC', 'yen'])
-                results[name][str(key)] = dict(auprc=float(table['AUPRC']), dice=float(table['yen']),
-                                               ceiling_dice=float(thresholds.max()))
+                results[name][str(key)] = read_score_csv(conf, path)
         del maps
     write_json(destination / 'results.json', results)
     return results
