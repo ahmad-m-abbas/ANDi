@@ -1,0 +1,211 @@
+import csv
+from time import perf_counter
+
+import numpy as np
+import torch
+
+from andi.data.loading import MRI_Volume
+from andi.evaluation.evaluate import image_batches
+from andi.evaluation.postprocessing import gmean
+from andi.runtime.artifacts import ensure_json, read_json, write_json, write_maps
+
+SHAPE = (128, 128, 155)
+
+
+def subject_ids(conf, split):
+    with open(conf['split_csvs'][split]) as stream:
+        ids = [row['BraTS21ID'] for row in csv.DictReader(stream)]
+    if len(ids) != {'val': 62, 'test': 251}[split] or len(set(ids)) != len(ids):
+        raise ValueError('Unexpected subject split')
+    return ids
+
+
+@torch.no_grad()
+def predict(conf, model, diffusion, batches, configs, sparse=False):
+    steps = sorted({t for selected in configs.values() for t in selected}) if sparse else list(range(conf['start'], conf['stop']))
+    maps = {name: np.empty(SHAPE, np.float32) for name in configs}
+    torch.cuda.synchronize()
+    started = perf_counter()
+    deviations = torch.cat([
+        diffusion.normative_diffusion(model, images, conf['start'], conf['stop'],
+                                      conf['pyramid'], conf['discount'],
+                                      timesteps=steps if sparse else None).cpu()
+        for images in batches
+    ], dim=0)
+    for name, selected in configs.items():
+        values = deviations if selected == steps else deviations[:, [steps.index(t) for t in selected]]
+        result = gmean(values, dim=1).max(dim=1)[0].permute(1, 2, 0)
+        maps[name][:] = result.numpy()
+    torch.cuda.synchronize()
+    seconds = perf_counter() - started
+    if any(not np.isfinite(values).all() for values in maps.values()):
+        raise ValueError('Nonfinite anomaly map')
+    return maps, seconds, deviations
+
+
+def advance_noise(conf, diffusion, subjects):
+    template = torch.empty((1, 4, *SHAPE), device=diffusion.device)
+    batches = image_batches(template, conf)
+    for _ in range(subjects):
+        for images in batches:
+            for _ in reversed(range(conf['start'], conf['stop'])):
+                torch.randn_like(images)
+
+
+def sample_logs(deviations, volume, row):
+    rng = np.random.default_rng(4813 + row)
+    rng.choice(np.prod(SHAPE), 32768, replace=False)
+    brain = volume.gt(0).any(dim=0).numpy()
+    coords = rng.choice(np.flatnonzero(brain), 8192, replace=False)
+    x, y, z = np.unravel_index(coords, SHAPE)
+    return deviations[z, :, :, x, y].log().permute(1, 2, 0).numpy()
+
+
+def infer(conf, model, diffusion, root, split, ids, configs, calibration=False, sparse=False):
+    all_ids = subject_ids(conf, split)
+    loader = MRI_Volume(conf).dataset
+    design = dict(subjects=ids, configs=configs)
+    ensure_json(root / 'design.json', design)
+    for row, subject in enumerate(all_ids):
+        if subject in ids:
+            infer_subject(conf, model, diffusion, root, loader, row, subject, configs, calibration, sparse)
+        else:
+            advance_noise(conf, diffusion, 1)
+        if subject == ids[-1]:
+            break
+
+
+def infer_subject(conf, model, diffusion, root, dataset, row, subject, configs, calibration, sparse):
+    path = root / f'{subject}.npz'
+    if path.exists():
+        verify_saved_maps(path, configs, calibration)
+        advance_noise(conf, diffusion, 1)
+        return
+    volume, label = dataset[row]
+    batches = image_batches(volume.unsqueeze(0).to(diffusion.device), conf)
+    maps, seconds, deviations = predict(conf, model, diffusion, batches, configs, sparse=sparse)
+    if calibration:
+        write_maps(path, logs=sample_logs(deviations, volume, row))
+    else:
+        write_maps(path, **maps, label=np.packbits(label.numpy()))
+    del deviations
+    write_json(root / f'{subject}.json', dict(subject=subject, inference_s=seconds))
+    print(f'{subject}: {seconds:.2f} s', flush=True)
+
+
+def verify_saved_maps(path, configs, calibration=False):
+    with np.load(path, allow_pickle=False) as saved:
+        if calibration:
+            if saved['logs'].shape != (len(configs['baseline']), 4, 8192):
+                raise ValueError(f'Incomplete calibration sample: {path}')
+        else:
+            if set(saved.files) != set(configs) | {'label'}:
+                raise ValueError(f'Incomplete schedule coverage: {path}')
+            for name in configs:
+                if saved[name].shape != SHAPE or saved[name].dtype != np.float32 or not np.isfinite(saved[name]).all():
+                    raise ValueError(f'Invalid map: {path}, {name}')
+            if saved['label'].shape != ((np.prod(SHAPE) + 7) // 8,):
+                raise ValueError(f'Incomplete label: {path}')
+
+
+def preflight(conf, model, diffusion, output):
+    volume, _ = MRI_Volume(conf).dataset[0]
+    batches = image_batches(volume.unsqueeze(0).to(diffusion.device), conf)
+    state = torch.cuda.get_rng_state()
+    base = list(range(conf['start'], conf['stop']))
+    configs = {'baseline': base, 'subset': base[::5]}
+    maps, seconds, deviations = predict(conf, model, diffusion, batches, configs)
+    after = torch.cuda.get_rng_state()
+    expected = gmean(deviations, dim=1).max(dim=1)[0].permute(1, 2, 0).numpy()
+    np.testing.assert_array_equal(maps['baseline'], expected)
+    del deviations
+    torch.cuda.set_rng_state(state)
+    sparse, _, deviations = predict(conf, model, diffusion, batches, {'subset': configs['subset']}, sparse=True)
+    np.testing.assert_allclose(sparse['subset'], maps['subset'], atol=1e-10, rtol=1e-5)
+    torch.testing.assert_close(torch.cuda.get_rng_state(), after, atol=0, rtol=0)
+    del deviations
+    torch.cuda.set_rng_state(state)
+    advance_noise(conf, diffusion, 1)
+    torch.testing.assert_close(torch.cuda.get_rng_state(), after, atol=0, rtol=0)
+    write_json(output / 'preflight.json', dict(subject=subject_ids(conf, 'val')[0], seconds=seconds,
+               sparse_max_abs=float(np.abs(sparse['subset'] - maps['subset']).max()),
+               author_stream_end_state_matches=True))
+
+
+def timing(conf, model, diffusion, output, configs, ids):
+    panel = [ids[i] for i in np.linspace(0, len(ids) - 1, conf['timing_subjects'], dtype=int)]
+    dataset = MRI_Volume(conf).dataset
+    for row, subject in enumerate(ids):
+        path = output / 'timing' / f'{subject}.json'
+        if subject not in panel or path.exists():
+            advance_noise(conf, diffusion, 1)
+        else:
+            started = perf_counter()
+            volume, _ = dataset[row]
+            batches = image_batches(volume.unsqueeze(0).to(diffusion.device), conf)
+            torch.cuda.synchronize()
+            preparation = perf_counter() - started
+            state = torch.cuda.get_rng_state()
+            after = None
+            results = {}
+            methods = list(configs)
+            for index in np.roll(np.arange(len(methods)), panel.index(subject)):
+                name = methods[index]
+                torch.cuda.set_rng_state(state)
+                torch.cuda.reset_peak_memory_stats()
+                maps, seconds, deviations = predict(conf, model, diffusion, batches, {name: configs[name]}, sparse=True)
+                del deviations
+                current = torch.cuda.get_rng_state()
+                if after is not None:
+                    torch.testing.assert_close(current, after, atol=0, rtol=0)
+                after = current
+                with np.load(output / 'test' / f'{subject}.npz', allow_pickle=False) as saved:
+                    np.testing.assert_allclose(maps[name], saved[name], rtol=1e-5, atol=1e-10)
+                results[name] = dict(inference_s=seconds, total_s=seconds + preparation,
+                                     peak_cuda_bytes=torch.cuda.max_memory_allocated())
+            write_json(path, dict(subject=subject, results=results))
+        if subject == panel[-1]:
+            break
+    summarize_timing(output, configs, panel)
+
+
+def summarize_timing(output, configs, panel):
+    rows = [read_json(output / 'timing' / f'{subject}.json')['results'] for subject in panel]
+    results = {}
+    for name in configs:
+        seconds = np.array([row[name]['inference_s'] for row in rows])
+        results[name] = dict(median_inference_s=float(np.median(seconds)),
+                             inference_iqr_s=np.quantile(seconds, [.25, .75]).tolist(),
+                             median_total_s=float(np.median([row[name]['total_s'] for row in rows])),
+                             median_peak_cuda_gib=float(np.median([row[name]['peak_cuda_bytes'] for row in rows]) / 2**30))
+        results[name]['inference_speedup'] = results['baseline']['median_inference_s'] / results[name]['median_inference_s']
+    write_json(output / 'timing/results.json', dict(subjects=panel, results=results))
+
+
+@torch.no_grad()
+def candidate_preflight(conf, model, diffusion, output):
+    from andi.evaluation.evaluate import score_saved_maps
+
+    design = read_json(output / 'candidates.json')
+    configs = {name: design['configs'][name] for name in ('baseline', 'k25_random73', 'k75_t')}
+    subject = subject_ids(conf, 'val')[0]
+    volume, label = MRI_Volume(conf).dataset[0]
+    batches = image_batches(volume.unsqueeze(0).to(diffusion.device), conf)
+    state = torch.cuda.get_rng_state()
+    dense, _, deviations = predict(conf, model, diffusion, batches, configs)
+    after = torch.cuda.get_rng_state()
+    del deviations
+    differences = {}
+    for name, steps in configs.items():
+        torch.cuda.set_rng_state(state)
+        sparse, _, deviations = predict(conf, model, diffusion, batches, {name: steps}, sparse=True)
+        del deviations
+        np.testing.assert_allclose(sparse[name], dense[name], rtol=1e-5, atol=1e-10)
+        torch.testing.assert_close(torch.cuda.get_rng_state(), after, atol=0, rtol=0)
+        differences[name] = float(np.abs(sparse[name] - dense[name]).max())
+    root = output / 'candidate-preflight'
+    write_maps(root / f'{subject}.npz', **dense, label=np.packbits(label.numpy()))
+    results = score_saved_maps(conf, root, [subject], configs, root / 'metrics', SHAPE)
+    write_json(root / 'passed.json', dict(subject=subject, max_abs=differences,
+               rng_matches=True, results=results, test_subjects_processed=0))
+    (root / f'{subject}.npz').unlink()
