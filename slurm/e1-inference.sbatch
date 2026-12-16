@@ -18,7 +18,7 @@ runtime=${1:?Pass frozen runtime}
 phase=${2:?Pass preflight, calibrate, validate, test or timing}
 output=${3:?Pass external output directory}
 shift 3
-case "$phase" in preflight|calibrate|validate|test|timing) ;; *) exit 2 ;; esac
+case "$phase" in preflight|calibrate|validate|test|timing|candidate-test|candidate-preflight) ;; *) exit 2 ;; esac
 cd "$runtime"
 source slurm/environment.sh
 nvidia-smi --query-gpu=name,ecc.errors.uncorrected.volatile.total --format=csv

@@ -16,7 +16,7 @@ runtime=${1:?Pass frozen runtime}
 phase=${2:?Pass select or score}
 output=${3:?Pass external output directory}
 shift 3
-case "$phase" in select|score) ;; *) exit 2 ;; esac
+case "$phase" in select|score|candidate-score) ;; *) exit 2 ;; esac
 cd "$runtime"
 source slurm/environment.sh
 python -u -m experiments.e1 "$phase" --config conf/e1.yml --output "$output" "$@"

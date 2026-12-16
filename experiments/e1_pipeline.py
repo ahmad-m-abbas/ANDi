@@ -4,13 +4,13 @@ import numpy as np
 import torch
 import yaml
 
-from andi.evaluation.evaluate import load_model, score_saved_maps
-from andi.runtime.artifacts import ensure_json, read_json
-from experiments.e1_inference import SHAPE, infer, preflight, subject_ids, timing, verify_saved_maps
+from andi.evaluation.evaluate import cached_scores, load_model, score_saved_maps
+from andi.runtime.artifacts import ensure_json, read_json, write_json
+from experiments.e1_inference import candidate_preflight, SHAPE, infer, preflight, subject_ids, timing, verify_saved_maps
 from experiments.e1_selection import candidates
 
 REPO = Path(__file__).resolve().parents[1]
-TEST_STEPS = {'test', 'score', 'timing'}
+TEST_STEPS = {'test', 'score', 'timing', 'candidate-test', 'candidate-score'}
 
 
 def load_config(args):
@@ -64,6 +64,8 @@ def verify_output(args):
 def verify_configuration(args, conf):
     if getattr(args, 'resume', False) and args.stage != 'select':
         raise ValueError('CSV resume is supported only for validation selection')
+    if args.discard_maps and args.stage != 'candidate-score':
+        raise ValueError('--discard-maps requires candidate-score')
     verify_range(conf)
     verify_author_protocol(conf)
     verify_subject_counts(conf)
@@ -223,3 +225,53 @@ STEPS = {
     'score': run_score,
     'timing': run_timing,
 }
+
+
+def candidate_design(args, conf):
+    design = read_json(args.output / 'candidates.json')
+    frozen = read_json(args.output / 'frozen.json')
+    if design['fitting_subjects'] != frozen['fitting_subjects']:
+        raise ValueError('Different calibration subjects')
+    for name, steps in frozen['configs'].items():
+        if design['configs'][name] != steps:
+            raise ValueError('Primary selection changed')
+    if args.candidate not in design['configs']:
+        raise ValueError('Choose an existing candidate from candidates.json')
+    subjects, _ = load_frozen_test_design(conf, args.output)
+    configs = {args.candidate: design['configs'][args.candidate]}
+    root = args.output / 'candidate-runs' / args.candidate
+    ensure_json(root / 'design.json', dict(subjects=subjects, configs=configs))
+    return root, subjects, configs
+
+
+def run_candidate_test(args, conf):
+    root, subjects, configs = candidate_design(args, conf)
+    model, diffusion = prepare_inference(conf, args.output)
+    infer(conf, model, diffusion, root / 'maps', 'test', subjects, configs, sparse=True)
+
+
+def run_candidate_score(args, conf):
+    root, subjects, configs = candidate_design(args, conf)
+    design = dict(subjects=subjects, configs=configs)
+    if read_json(root / 'maps/design.json') != design:
+        raise ValueError('Candidate map coverage differs')
+    for subject in subjects:
+        verify_saved_maps(root / 'maps' / f'{subject}.npz', configs)
+    results = score_saved_maps(conf, root / 'maps', subjects, configs, root / 'metrics', SHAPE)
+    verified = cached_scores(conf, root / 'metrics' / args.candidate, (3, 5))
+    if verified != results[args.candidate]:
+        raise ValueError('Score CSV verification failed; maps retained')
+    write_json(root / 'complete.json', dict(design=design, results=results))
+    if args.discard_maps:
+        for subject in subjects:
+            (root / 'maps' / f'{subject}.npz').unlink()
+        write_json(root / 'maps-discarded.json', dict(subjects=subjects))
+
+
+def run_candidate_preflight(args, conf):
+    model, diffusion = prepare_inference(conf, args.output)
+    candidate_preflight(conf, model, diffusion, args.output)
+
+
+STEPS.update({'candidate-test': run_candidate_test, 'candidate-score': run_candidate_score,
+              'candidate-preflight': run_candidate_preflight})

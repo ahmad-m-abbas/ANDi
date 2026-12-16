@@ -14,6 +14,8 @@ def parse_args():
     parser.add_argument('--shard', type=int, default=0)
     parser.add_argument('--shards', type=int, default=1)
     parser.add_argument('--resume', action='store_true')
+    parser.add_argument('--candidate')
+    parser.add_argument('--discard-maps', action='store_true')
     return parser.parse_args()
 
 
