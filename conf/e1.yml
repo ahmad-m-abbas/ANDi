@@ -1,3 +1,8 @@
+dataset_path: /home/s92aabba/ANDi/data/BraTS21
+model: /home/s92aabba/ANDi/pyramid/232_ema_ckpt.pt
+split_csvs:
+  val: splits/BraTS21/scans_val.csv
+  test: splits/BraTS21/scans_test.csv
 start: 75
 stop: 200
 budgets: [10, 25, 50, 75]
