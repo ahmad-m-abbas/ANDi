@@ -10,6 +10,7 @@ from sklearn.metrics import average_precision_score
 from andi.diffusion.process import *
 from andi.models.unet import *
 from andi.utils import *
+from andi.runtime.artifacts import write_json
 
 
 @torch.no_grad()
@@ -92,6 +93,34 @@ def score_maps(anomaly_map, my_labels, conf):
     df_mf.index.name = "thr"
     df.to_csv(conf["output"])
     df_mf.to_csv(conf["output_mf"])
+
+
+def score_saved_maps(conf, root, ids, configs, destination, shape, kernels=(3, 5)):
+    labels = np.empty((len(ids), *shape), dtype=bool)
+    for i, subject in enumerate(ids):
+        with np.load(root / f'{subject}.npz', allow_pickle=False) as saved:
+            labels[i] = np.unpackbits(saved['label']).reshape(shape)
+    results = {}
+    for name in configs:
+        maps = np.empty((len(ids), *shape), np.float32)
+        for i, subject in enumerate(ids):
+            with np.load(root / f'{subject}.npz', allow_pickle=False) as saved:
+                maps[i] = saved[name]
+        output = destination / name
+        output.mkdir(parents=True, exist_ok=True)
+        results[name] = {}
+        for kernel in kernels:
+            scoring = conf | dict(kernel_size=kernel, output=str(output / 'ANDi.csv'),
+                                  output_mf=str(output / f'ANDi_mf{kernel}.csv'))
+            score_maps(torch.from_numpy(maps), torch.from_numpy(labels), scoring)
+            for key, path in [(0, output / 'ANDi.csv'), (kernel, output / f'ANDi_mf{kernel}.csv')]:
+                table = pd.read_csv(path, index_col='thr')['value']
+                thresholds = table.drop(['AUPRC', 'yen'])
+                results[name][str(key)] = dict(auprc=float(table['AUPRC']), dice=float(table['yen']),
+                                               ceiling_dice=float(thresholds.max()))
+        del maps
+    write_json(destination / 'results.json', results)
+    return results
 
 
 def load_model(conf, device):
