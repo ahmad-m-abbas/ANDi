@@ -1,6 +1,7 @@
 defaults:
   - author_evaluation@evaluation
   - author_training@training
+  - repository_paths@data
   - data: brats21
   - model: unet
   - objective: ddpm

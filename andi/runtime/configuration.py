@@ -9,6 +9,7 @@ from omegaconf import MISSING, OmegaConf
 SOURCE = Path(__file__).resolve().parents[2]
 ConfigStore.instance().store(name='author_evaluation', node=OmegaConf.load(SOURCE / 'conf/eval.yml'))
 ConfigStore.instance().store(name='author_training', node=OmegaConf.load(SOURCE / 'conf/train.yml'))
+ConfigStore.instance().store(name='repository_paths', node={'split_root': str(SOURCE / 'splits/BraTS21')})
 
 
 @dataclass
@@ -32,6 +33,9 @@ class Data:
     path: str = MISSING
     checkpoint: str = MISSING
     training_slices: str = MISSING
+    split_root: str = MISSING
+    train_split: str = MISSING
+    validation_split: str = MISSING
     test_split: str = MISSING
     adapter: Dict[str, Any] = field(default_factory=dict)
 
