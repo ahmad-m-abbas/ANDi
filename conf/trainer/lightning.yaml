@@ -1,0 +1,33 @@
+backend: lightning
+device: cpu
+augmentation_seed: 2028
+ema_warmup: 2000
+diffusion:
+  _target_: andi.diffusion.process.Diffusion
+  _partial_: true
+  noise_steps: ${training.noise_steps}
+  img_size: ${training.size}
+  beta_start: ${training.beta_start}
+  beta_end: ${training.beta_end}
+optimizer:
+  _target_: torch.optim.AdamW
+  _partial_: true
+  lr: 1.0
+scheduler:
+  _target_: andi.models.unet.LRWarmupCosineDecay
+  _partial_: true
+  warmup_steps: ???
+  steps_total: ???
+  start_lr: ${training.start_lr}
+  target_lr: ${training.target_lr}
+options:
+  max_epochs: ${training.epochs}
+  accelerator: cpu
+  devices: 1
+  precision: 32-true
+  accumulate_grad_batches: 1
+  use_distributed_sampler: false
+  gradient_clip_val: null
+  logger: false
+  enable_checkpointing: false
+  default_root_dir: ${paths.attempt}
