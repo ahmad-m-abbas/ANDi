@@ -37,7 +37,6 @@ class Data:
     train_split: str = MISSING
     validation_split: str = MISSING
     test_split: str = MISSING
-    adapter: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -107,6 +106,7 @@ class Configuration:
     model: Dict[str, Any] = field(default_factory=dict)
     objective: Dict[str, Any] = field(default_factory=dict)
     trainer: Dict[str, Any] = field(default_factory=dict)
+    training_profile: Dict[str, Any] = field(default_factory=dict)
     experiment: Dict[str, Any] = field(default_factory=dict)
     evaluation: Evaluation = field(default_factory=Evaluation)
     training: Training = field(default_factory=Training)
@@ -193,6 +193,8 @@ def validate_backend(config):
 
 
 def validate_lightning(config):
+    if 'data_module' not in config.training_profile:
+        raise ValueError('Lightning requires an explicit compatible training profile')
     if config.trainer.device != config.trainer.options.accelerator.replace('gpu', 'cuda'):
         raise ValueError('Model device and trainer accelerator differ')
     schedule = config.trainer.scheduler

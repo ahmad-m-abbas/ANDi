@@ -14,7 +14,7 @@ def training_backend(name):
 
 def recovery_configuration(config):
     values = dict(model=config.model, objective=config.objective, training=config.training,
-                  data=config.data.adapter, diffusion=config.trainer.diffusion,
+                  data=config.training_profile, diffusion=config.trainer.diffusion,
                   optimizer=config.trainer.optimizer, scheduler=config.trainer.scheduler)
     return OmegaConf.to_container(OmegaConf.create(values), resolve=True, throw_on_missing=True)
 
@@ -36,7 +36,7 @@ def build_lightning(config, model=None, datamodule=None):
     if config.trainer.backend != 'lightning':
         raise ValueError('Lightning must be explicitly selected')
     model = instantiate(config.model) if model is None else model
-    data = instantiate(config.data.adapter) if datamodule is None else datamodule
+    data = instantiate(config.training_profile.data_module) if datamodule is None else datamodule
     return build_module(config, model), data
 
 

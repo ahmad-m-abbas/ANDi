@@ -6,6 +6,7 @@ defaults:
   - model: unet
   - objective: ddpm
   - trainer: reference
+  - training_profile: ${trainer}
   - experiment: infrastructure
   - override hydra/job_logging: disabled
   - override hydra/hydra_logging: disabled

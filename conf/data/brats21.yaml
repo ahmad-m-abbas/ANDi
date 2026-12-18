@@ -4,14 +4,3 @@ training_slices: ???
 train_split: ${data.split_root}/scans_train.csv
 validation_split: ${data.split_root}/scans_val.csv
 test_split: ${data.split_root}/scans_test.csv
-adapter:
-  _target_: andi.data.lightning.SliceDataModule
-  train_dataset:
-    _target_: andi.data.loading.LMDBDataset
-    directory: ${data.training_slices}
-    my_transforms:
-      _target_: torch.nn.Identity
-  batch_size: ${training.batch_size}
-  shuffle_seed: 2027
-  workers: 0
-  shuffle: true
