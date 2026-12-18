@@ -2,6 +2,7 @@ backend: lightning
 device: cpu
 augmentation_seed: 2028
 ema_warmup: 2000
+recovery_every_n_steps: ???
 diffusion:
   _target_: andi.diffusion.process.Diffusion
   _partial_: true

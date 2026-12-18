@@ -129,10 +129,7 @@ def absolute_path(value, output=False):
     return path
 
 
-def validate(config, check_inputs=True):
-    config = OmegaConf.merge(OmegaConf.structured(Configuration), config)
-    OmegaConf.resolve(config)
-    OmegaConf.to_container(config, resolve=True, throw_on_missing=True)
+def validate_run(config):
     for key in ('experiment', 'run_id', 'attempt_id', 'evaluation_id'):
         identifier(config.run[key])
     if config.run.experiment not in ('infrastructure', 'e2', 'e3', 'e4', 'e5', 'e6'):
@@ -142,22 +139,34 @@ def validate(config, check_inputs=True):
             raise ValueError(f'Missing run {key}')
     if config.run.seed < 0:
         raise ValueError('Seed must be nonnegative')
+
+
+def validate_output_paths(config):
     if config.run.source_file is not None:
         absolute_path(config.run.source_file)
     for key in ('output_root', 'local_root'):
         absolute_path(config.run[key], output=True)
     for path in config.paths.values():
         absolute_path(path, output=True)
+
+
+def validate_subjects(config):
     seen = set()
     for subjects in config.run.subjects.values():
         if len(set(subjects)) != len(subjects) or seen.intersection(subjects):
             raise ValueError('Subject roles must be ordered, unique and disjoint')
         seen.update(subjects)
+
+
+def validate_inputs(config, check_inputs):
     for key, kind in (('path', 'directory'), ('checkpoint', 'file'),
                       ('training_slices', 'directory'), ('test_split', 'file')):
         path = absolute_path(config.data[key])
         if check_inputs and not (path.is_dir() if kind == 'directory' else path.is_file()):
             raise FileNotFoundError(path)
+
+
+def validate_evaluation(config):
     for key in ('model', 'dataset_path', 'path_to_csv'):
         absolute_path(config.evaluation[key])
     for key in ('output', 'output_mf'):
@@ -166,24 +175,50 @@ def validate(config, check_inputs=True):
         raise ValueError('Invalid evaluation timestep range')
     if config.evaluation.thr_step <= 0 or config.evaluation.thr_start >= config.evaluation.thr_end:
         raise ValueError('Invalid evaluation threshold sweep')
+
+
+def validate_training(config):
     if config.training.batch_size < 1 or config.training.epochs < 1:
         raise ValueError('Training batch size and epochs must be positive')
     if config.training.horizontal_flip is not None:
         raise ValueError('Augmentation requires a reviewed objective/data profile')
+
+
+def validate_backend(config):
     backend = config.trainer.backend
     if backend not in ('reference', 'lightning'):
         raise ValueError('Select reference or lightning explicitly')
     if backend == 'lightning':
-        if config.trainer.device != config.trainer.options.accelerator.replace('gpu', 'cuda'):
-            raise ValueError('Model device and trainer accelerator differ')
-        schedule = config.trainer.scheduler
-        if not 0 < schedule.warmup_steps < schedule.steps_total:
-            raise ValueError('Scheduler requires 0 < warmup_steps < steps_total')
-        options = config.trainer.options
-        if options.accelerator not in ('cpu', 'gpu') or options.devices != 1:
-            raise ValueError('Only explicit single-device CPU/GPU adapters are validated')
-        if options.precision != '32-true' or options.accumulate_grad_batches != 1:
-            raise ValueError('Precision and accumulation changes need separate validation')
-        if options.use_distributed_sampler or options.gradient_clip_val:
-            raise ValueError('Distributed sampling and clipping need separate validation')
+        validate_lightning(config)
+
+
+def validate_lightning(config):
+    if config.trainer.device != config.trainer.options.accelerator.replace('gpu', 'cuda'):
+        raise ValueError('Model device and trainer accelerator differ')
+    schedule = config.trainer.scheduler
+    if not 0 < schedule.warmup_steps < schedule.steps_total:
+        raise ValueError('Scheduler requires 0 < warmup_steps < steps_total')
+    options = config.trainer.options
+    if options.accelerator not in ('cpu', 'gpu') or options.devices != 1:
+        raise ValueError('Only explicit single-device CPU/GPU adapters are validated')
+    if options.precision != '32-true' or options.accumulate_grad_batches != 1:
+        raise ValueError('Precision and accumulation changes need separate validation')
+    if options.use_distributed_sampler or options.gradient_clip_val:
+        raise ValueError('Distributed sampling and clipping need separate validation')
+    interval = config.trainer.recovery_every_n_steps
+    if not isinstance(interval, int) or isinstance(interval, bool) or interval < 1:
+        raise ValueError('Recovery interval must be a positive number of updates')
+
+
+def validate(config, check_inputs=True):
+    config = OmegaConf.merge(OmegaConf.structured(Configuration), config)
+    OmegaConf.resolve(config)
+    OmegaConf.to_container(config, resolve=True, throw_on_missing=True)
+    validate_run(config)
+    validate_output_paths(config)
+    validate_subjects(config)
+    validate_inputs(config, check_inputs)
+    validate_evaluation(config)
+    validate_training(config)
+    validate_backend(config)
     return config

@@ -73,48 +73,69 @@ def software_versions():
     return versions
 
 
-def prepare_run(config, overrides, source=None, patch='', allocation=None, command=None):
-    values = OmegaConf.to_container(config, resolve=True, throw_on_missing=True)
-    run = dict(values['run'])
-    run_id, attempt_id = identifier(run['run_id']), identifier(run['attempt_id'])
+def run_paths(config):
+    run = config.run
     root = absolute_path(config.paths.run, output=True)
-    if root != absolute_path(run['output_root']) / run['experiment'] / run_id:
-        raise ValueError('Run path differs from configured hierarchy')
-    if absolute_path(config.paths.attempt) != root / 'attempts' / attempt_id:
-        raise ValueError('Attempt path differs from configured hierarchy')
-    if absolute_path(config.paths.evaluation) != root / 'evaluations' / run['evaluation_id']:
+    expected = absolute_path(run.output_root) / identifier(run.experiment) / identifier(run.run_id)
+    attempt = root / 'attempts' / identifier(run.attempt_id)
+    evaluation = root / 'evaluations' / identifier(run.evaluation_id)
+    if root != expected or absolute_path(config.paths.attempt) != attempt:
+        raise ValueError('Run/attempt path differs from configured hierarchy')
+    if absolute_path(config.paths.evaluation) != evaluation:
         raise ValueError('Evaluation path differs from configured hierarchy')
-    if source is None:
-        if config.run.source_file is not None:
-            source_file = Path(config.run.source_file)
-            source = read_json(source_file)
-            patch_file = source_file.with_name('source.patch')
-            patch = patch_file.read_text() if patch_file.exists() else ''
-        else:
-            source, patch = source_record()
-    identity = {key: value for key, value in run.items() if key not in ('attempt_id', 'evaluation_id')}
-    science = {key: value for key, value in values.items() if key not in ('run', 'paths', 'evaluation')}
-    evaluation = dict(values['evaluation'])
+    return root, attempt
+
+
+def logical_configuration(config):
+    values = OmegaConf.to_container(config, resolve=True, throw_on_missing=True)
+    run = values.pop('run')
+    values.pop('paths')
+    identity = {k: v for k, v in run.items() if k not in ('attempt_id', 'evaluation_id', 'source_file')}
+    evaluation = values.pop('evaluation')
     for key in ('output', 'output_mf'):
         evaluation.pop(key, None)
-    immutable_json(root / 'run.json', dict(identity=identity, configuration=science, evaluation=evaluation))
+    values['trainer'].get('options', {}).pop('default_root_dir', None)
+    return dict(identity=identity, configuration=values, evaluation=evaluation)
+
+
+def resolve_source(config, source, patch):
+    if source is not None:
+        return source, patch
+    if config.run.source_file is None:
+        return source_record()
+    source_file = Path(config.run.source_file)
+    patch_file = source_file.with_name('source.patch')
+    return read_json(source_file), patch_file.read_text() if patch_file.exists() else ''
+
+
+def export_configuration(directory, config, overrides):
+    immutable_text(directory / 'resolved-config.yaml', OmegaConf.to_yaml(config, resolve=True))
+    immutable_text(directory / 'overrides.yaml', OmegaConf.to_yaml(OmegaConf.create(list(overrides))))
+
+
+def attempt_metadata(config, root, source, allocation, command):
+    run = config.run
+    return dict(experiment=run.experiment, run_id=run.run_id, attempt_id=run.attempt_id,
+                evaluation_id='', source_revision=source['revision'],
+                checkpoint_role=run.checkpoint_role, protocol=run.draw_protocol,
+                bender_path=str(root) if str(root).startswith('/home/') else '',
+                local_path=str(Path(run.local_root) / run.experiment / run.run_id),
+                versions=software_versions(), command=list(sys.argv if command is None else command),
+                **(allocation or {'slurm_id': None, 'dependency': None}))
+
+
+def prepare_run(config, overrides, source=None, patch='', allocation=None, command=None):
+    root, attempt = run_paths(config)
+    source, patch = resolve_source(config, source, patch)
+    immutable_json(root / 'run.json', logical_configuration(config))
     immutable_json(root / 'source.json', source)
     if patch:
         immutable_text(root / 'source.patch', patch)
-    attempt = root / 'attempts' / attempt_id
     attempt.mkdir(parents=True, exist_ok=False)
-    immutable_text(attempt / 'resolved-config.yaml', OmegaConf.to_yaml(config, resolve=True))
-    immutable_text(attempt / 'overrides.yaml', OmegaConf.to_yaml(OmegaConf.create(list(overrides))))
+    export_configuration(attempt, config, overrides)
     if not (root / 'resolved-config.yaml').exists():
-        immutable_text(root / 'resolved-config.yaml', OmegaConf.to_yaml(config, resolve=True))
-        immutable_text(root / 'overrides.yaml', OmegaConf.to_yaml(OmegaConf.create(list(overrides))))
-    record = dict(experiment=run['experiment'], run_id=run_id, attempt_id=attempt_id,
-                  evaluation_id='', source_revision=source['revision'],
-                  checkpoint_role=run['checkpoint_role'], protocol=run['draw_protocol'],
-                  bender_path=str(root) if str(root).startswith('/home/') else '', local_path=str(Path(run['local_root']) / run['experiment'] / run_id),
-                  versions=software_versions(), command=list(sys.argv if command is None else command),
-                  **(allocation or {'slurm_id': None, 'dependency': None}))
-    immutable_json(attempt / 'attempt.json', record)
+        export_configuration(root, config, overrides)
+    immutable_json(attempt / 'attempt.json', attempt_metadata(config, root, source, allocation, command))
     record_event(attempt, 'prepared', progress={}, seconds=None, memory=None, exit_code=None)
     return attempt
 
@@ -155,6 +176,39 @@ def complete_evaluation(path, metrics, patient_file, cohort_counts):
     record_event(path, 'completed', metrics=metrics, cohort_counts=cohort_counts)
 
 
+def read_index(index):
+    if not index.exists():
+        return {}
+    with index.open(newline='') as stream:
+        reader = csv.DictReader(stream)
+        if tuple(reader.fieldnames) != INDEX_FIELDS:
+            raise ValueError('Existing index schema differs')
+        return {row['record_id']: row for row in reader}
+
+
+def index_rows(record_roots, shutdown):
+    for root in record_roots:
+        manifests = sorted(Path(root).rglob('attempt.json')) + sorted(Path(root).rglob('evaluation.json'))
+        for manifest in manifests:
+            metadata = read_json(manifest)
+            for event_path in sorted((manifest.parent / 'events').glob('*.json')):
+                record = dict(metadata, **read_json(event_path))
+                record['metrics'] = json.dumps(record.get('metrics', {}), sort_keys=True, allow_nan=False)
+                record['remote_state'] = 'unknown_shutdown' if shutdown else 'unverified'
+                yield {key: record.get(key, '') for key in INDEX_FIELDS}
+
+
+def write_index(index, rows):
+    with tempfile.NamedTemporaryFile(mode='w', newline='', dir=index.parent, delete=False) as stream:
+        pending = Path(stream.name)
+        writer = csv.DictWriter(stream, fieldnames=INDEX_FIELDS)
+        writer.writeheader()
+        writer.writerows(sorted(rows.values(), key=lambda row: (row['timestamp'], row['record_id'])))
+        stream.flush()
+        os.fsync(stream.fileno())
+    pending.replace(index)
+
+
 def update_index(record_roots, index, shutdown=True):
     if platform.system() != 'Darwin':
         raise RuntimeError('The experiment index has one local Mac writer')
@@ -162,29 +216,7 @@ def update_index(record_roots, index, shutdown=True):
     index.parent.mkdir(parents=True, exist_ok=True)
     with index.with_suffix('.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        rows = {}
-        if index.exists():
-            with index.open(newline='') as stream:
-                reader = csv.DictReader(stream)
-                if tuple(reader.fieldnames) != INDEX_FIELDS:
-                    raise ValueError('Existing index schema differs')
-                rows.update((row['record_id'], row) for row in reader)
-        for root in record_roots:
-            for manifest in sorted(Path(root).rglob('attempt.json')) + sorted(Path(root).rglob('evaluation.json')):
-                metadata = read_json(manifest)
-                for event_path in sorted((manifest.parent / 'events').glob('*.json')):
-                    event = read_json(event_path)
-                    record = dict(metadata, **event)
-                    record['metrics'] = json.dumps(record.get('metrics', {}), sort_keys=True, allow_nan=False)
-                    record['remote_state'] = 'unknown_shutdown' if shutdown else 'unverified'
-                    row = {key: record.get(key, '') for key in INDEX_FIELDS}
-                    rows[row['record_id']] = row
-        with tempfile.NamedTemporaryFile(mode='w', newline='', dir=index.parent, delete=False) as stream:
-            pending = Path(stream.name)
-            writer = csv.DictWriter(stream, fieldnames=INDEX_FIELDS)
-            writer.writeheader()
-            writer.writerows(sorted(rows.values(), key=lambda row: (row['timestamp'], row['record_id'])))
-            stream.flush()
-            os.fsync(stream.fileno())
-        pending.replace(index)
+        rows = read_index(index)
+        rows.update((row['record_id'], row) for row in index_rows(record_roots, shutdown))
+        write_index(index, rows)
     return len(rows)

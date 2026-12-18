@@ -54,31 +54,42 @@ class DiffusionModule(pl.LightningModule):
             raise ValueError('Only unclipped FP32 is supported')
         self.diffusion = self.diffusion_factory(device=self.device)
 
-    def on_train_start(self):
+    def restore_pending_rng(self):
         if self.pending_rng is not None:
             restore_rng(self.pending_rng)
             self.pending_rng = None
 
-    def training_step(self, batch, batch_idx):
-        images = batch[0] if isinstance(batch, (tuple, list)) else batch
-        if self.pending_rng is not None:
-            restore_rng(self.pending_rng)
-            self.pending_rng = None
+    def on_train_start(self):
+        self.restore_pending_rng()
+
+    def objective_values(self, images):
         self.ema_model.eval()
         inputs = diffusion_inputs(self.diffusion, images, self.objective_config)
         loss, components = self.objective(self.model, self.diffusion, images, inputs,
                                           self.objective_config, self.augmentation_rng)
         if not torch.isfinite(loss) or any(not torch.isfinite(v).all() for v in components.values()):
             raise ValueError('Nonfinite objective')
+        return loss, components
+
+    def update_parameters(self, loss):
         optimizer = self.optimizers()
         optimizer.zero_grad(set_to_none=True)
         self.manual_backward(loss)
         optimizer.step()
         self.lr_schedulers().step()
         self.ema.step_ema(self.ema_model, self.model, self.ema_warmup)
+
+    def commit_batch(self, images):
         self.progress['updates'] += 1
         self.progress['examples'] += len(images)
         self.trainer.datamodule.batches.commit(len(images))
+
+    def training_step(self, batch, batch_idx):
+        images = batch[0] if isinstance(batch, (tuple, list)) else batch
+        self.restore_pending_rng()
+        loss, components = self.objective_values(images)
+        self.update_parameters(loss)
+        self.commit_batch(images)
         self.log_dict({'loss': loss.detach(), **{k: v.detach() for k, v in components.items()}},
                       on_step=True, on_epoch=False, batch_size=len(images))
         return loss.detach()
