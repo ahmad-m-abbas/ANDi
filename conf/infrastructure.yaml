@@ -29,6 +29,7 @@ paths:
   attempt: ${paths.run}/attempts/${run.attempt_id}
   evaluation: ${paths.run}/evaluations/${run.evaluation_id}
 evaluation:
+  seed: ${run.seed}
   model: ${data.checkpoint}
   dataset_path: ${data.path}
   path_to_csv: ${data.test_split}

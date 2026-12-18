@@ -14,7 +14,7 @@ from uuid import uuid4
 from omegaconf import OmegaConf
 
 from andi.runtime.artifacts import read_json
-from andi.runtime.configuration import SOURCE, absolute_path, identifier
+from andi.runtime.configuration import SOURCE, absolute_path, identifier, validate_evaluation_outputs
 
 INDEX_FIELDS = ('record_id', 'experiment', 'run_id', 'attempt_id', 'evaluation_id',
                 'source_revision', 'checkpoint_role', 'protocol', 'slurm_id', 'dependency',
@@ -158,7 +158,9 @@ def prepare_evaluation(attempt, evaluation_id, config):
     path = root / 'evaluations' / identifier(evaluation_id)
     if absolute_path(config.paths.attempt) != attempt or absolute_path(config.paths.evaluation) != path:
         raise ValueError('Evaluation configuration differs from its run/attempt/ID')
+    validate_evaluation_outputs(config, fresh=True)
     path.mkdir(parents=True, exist_ok=False)
+    (path / 'original-csv-outputs').mkdir()
     record = dict(read_json(attempt / 'attempt.json'), evaluation_id=evaluation_id)
     immutable_json(path / 'evaluation.json', record)
     immutable_text(path / 'config.yaml', OmegaConf.to_yaml(config, resolve=True))

@@ -32,7 +32,7 @@ class Run:
 class Data:
     path: str = MISSING
     checkpoint: str = MISSING
-    training_slices: str = MISSING
+    training_slices: Optional[str] = None
     split_root: str = MISSING
     train_split: str = MISSING
     validation_split: str = MISSING
@@ -75,7 +75,7 @@ class Training:
     run_name: str = MISSING
     epochs: int = MISSING
     batch_size: int = MISSING
-    dataset_path: str = MISSING
+    dataset_path: Optional[str] = None
     workers: int = MISSING
     start_lr: float = MISSING
     target_lr: float = MISSING
@@ -124,7 +124,8 @@ def absolute_path(value, output=False):
     if not path.is_absolute():
         raise ValueError(f'Absolute path required: {value}')
     path = path.resolve()
-    if output and any((parent / '.git').exists() for parent in (path, *path.parents)):
+    if output and (path == SOURCE or SOURCE in path.parents or
+                   any((parent / '.git').exists() for parent in (path, *path.parents))):
         raise ValueError(f'Outputs must be outside source: {path}')
     return path
 
@@ -156,21 +157,60 @@ def validate_subjects(config):
         if len(set(subjects)) != len(subjects) or seen.intersection(subjects):
             raise ValueError('Subject roles must be ordered, unique and disjoint')
         seen.update(subjects)
+    if config.experiment.action != 'prepare' and (not seen or any(not ids for ids in config.run.subjects.values())):
+        raise ValueError('Scientific actions require nonempty ordered subject roles')
+
+
+def required_inputs(config):
+    action = config.experiment.action
+    if action == 'prepare':
+        return []
+    if action == 'inference':
+        return [(config.evaluation.dataset_path, 'directory'),
+                (config.evaluation.model, 'file'), (config.evaluation.path_to_csv, 'file')]
+    if action == 'training':
+        path = config.training.dataset_path
+        if config.trainer.backend == 'lightning':
+            path = config.training_profile.data_module.train_dataset.directory
+        return [(path, 'directory')]
+    if action == 'replay':
+        inputs = config.experiment.get('inputs', {})
+        return [(inputs.get('anomaly_maps'), 'directory'), (inputs.get('provenance'), 'file'),
+                (config.evaluation.path_to_csv, 'file')]
+    raise ValueError(f'Unsupported infrastructure action: {action}')
 
 
 def validate_inputs(config, check_inputs):
-    for key, kind in (('path', 'directory'), ('checkpoint', 'file'),
-                      ('training_slices', 'directory'), ('test_split', 'file')):
-        path = absolute_path(config.data[key])
+    for value, kind in required_inputs(config):
+        if not value:
+            raise ValueError(f'Missing {config.experiment.action} input: {kind}')
+        path = absolute_path(value)
         if check_inputs and not (path.is_dir() if kind == 'directory' else path.is_file()):
             raise FileNotFoundError(path)
 
 
+def validate_evaluation_outputs(config, fresh=False):
+    directory = absolute_path(config.paths.evaluation, output=True) / 'original-csv-outputs'
+    paths = [absolute_path(config.evaluation[key], output=True) for key in ('output', 'output_mf')]
+    if len(set(paths)) != 2 or any(path.parent != directory for path in paths):
+        raise ValueError('Use distinct CSV destinations inside this evaluation/original-csv-outputs')
+    if fresh and any(path.exists() for path in paths):
+        raise FileExistsError('Evaluation CSV output already exists')
+
+
+def validate_protocol(config):
+    if config.run.seed != config.evaluation.seed:
+        raise ValueError('Run and evaluator seeds differ')
+    protocol = config.run.draw_protocol
+    if protocol == 'author-global-155-slices' and config.evaluation.size_splits != 155:
+        raise ValueError('Author-global protocol requires the original 155-slice layout')
+    if config.experiment.action in ('inference', 'replay') and protocol != 'author-global-155-slices':
+        raise ValueError('Inference protocol requires a separately reviewed implementation')
+
+
 def validate_evaluation(config):
-    for key in ('model', 'dataset_path', 'path_to_csv'):
-        absolute_path(config.evaluation[key])
-    for key in ('output', 'output_mf'):
-        absolute_path(config.evaluation[key], output=True)
+    validate_evaluation_outputs(config)
+    validate_protocol(config)
     if not 0 <= config.evaluation.start < config.evaluation.stop <= config.evaluation.noise_steps:
         raise ValueError('Invalid evaluation timestep range')
     if config.evaluation.thr_step <= 0 or config.evaluation.thr_start >= config.evaluation.thr_end:
@@ -212,8 +252,10 @@ def validate_lightning(config):
         raise ValueError('Recovery interval must be a positive number of updates')
 
 
-def validate(config, check_inputs=True):
+def validate(config, check_inputs=True, action=None):
     config = OmegaConf.merge(OmegaConf.structured(Configuration), config)
+    if action is not None:
+        config.experiment.action = action
     OmegaConf.resolve(config)
     OmegaConf.to_container(config, resolve=True, throw_on_missing=True)
     validate_run(config)

@@ -42,7 +42,7 @@ def build_lightning(config, model=None, datamodule=None):
 
 def validate_fit(config, source, checkpoint):
     from andi.runtime.configuration import absolute_path, validate
-    config = validate(config)
+    config = validate(config, action='training')
     if config.trainer.backend != 'lightning':
         raise ValueError('Lightning must be explicitly selected')
     if source.get('dirty') or not source.get('revision'):

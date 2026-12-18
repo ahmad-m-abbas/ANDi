@@ -1,6 +1,6 @@
 path: /home/s92aabba/ANDi/data/BraTS21
 checkpoint: /home/s92aabba/ANDi/pyramid/232_ema_ckpt.pt
-training_slices: ???
+training_slices: null
 train_split: ${data.split_root}/scans_train.csv
 validation_split: ${data.split_root}/scans_val.csv
 test_split: ${data.split_root}/scans_test.csv
