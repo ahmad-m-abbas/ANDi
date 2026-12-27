@@ -1,5 +1,6 @@
 import numpy as np
 
+MODALITIES = ('FLAIR', 'T1', 'T1ce', 'T2')
 VOLUME_SHAPE = (128, 128, 155)
 
 
