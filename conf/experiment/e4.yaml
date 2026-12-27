@@ -1,0 +1,16 @@
+action: replay
+local_record_group: 05-e4
+slice_batch: 155
+kernels: ${author_replay.kernels}
+audit_only: false
+checkpoint:
+  id: ???
+  path: ${data.checkpoint}
+  recorded_digest: null
+  step: null
+  endpoint_step: null
+inputs:
+  anomaly_maps: null
+  provenance: null
+  training_config: null
+  selection: null
