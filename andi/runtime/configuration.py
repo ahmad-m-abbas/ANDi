@@ -224,6 +224,10 @@ def validate_protocol(config):
     protocol = config.run.draw_protocol
     if protocol == 'author-global-155-slices' and config.evaluation.size_splits != 155:
         raise ValueError('Author-global protocol requires the original 155-slice layout')
+    if protocol == 'archived-derived-8-slices' and config.run.experiment == 'e4' and config.experiment.action == 'replay':
+        if config.evaluation.size_splits != 8:
+            raise ValueError('Archived E4 replay requires eight-slice inference provenance')
+        return
     if config.experiment.action in ('inference', 'replay') and protocol != 'author-global-155-slices':
         raise ValueError('Inference protocol requires a separately reviewed implementation')
 

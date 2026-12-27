@@ -1,0 +1,13 @@
+defaults:
+  - infrastructure
+  - override experiment: e4
+  - override objective: appearance
+  - _self_
+run:
+  experiment: e4
+evaluation:
+  model: ${experiment.checkpoint.path}
+  size_splits: ${experiment.slice_batch}
+hydra:
+  sweep:
+    dir: .
