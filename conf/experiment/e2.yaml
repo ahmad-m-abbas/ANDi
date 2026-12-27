@@ -1,0 +1,9 @@
+action: inference
+preflight: false
+holdout_seed: 73
+inputs:
+  templates: /home/s92aabba/ANDi/results/inference-comparison/templates
+  anomaly_maps: /home/s92aabba/andi-runs/01-baseline/01-raw-export-test-20261214-v1
+  provenance: ${experiment.inputs.anomaly_maps}/run.json
+  calibration: null
+local_record_group: 03-e2

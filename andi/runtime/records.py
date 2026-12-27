@@ -115,11 +115,12 @@ def export_configuration(directory, config, overrides):
 
 def attempt_metadata(config, root, source, allocation, command):
     run = config.run
+    local_group = identifier(config.experiment.get('local_record_group', run.experiment))
     return dict(experiment=run.experiment, run_id=run.run_id, attempt_id=run.attempt_id,
                 evaluation_id='', source_revision=source['revision'],
                 checkpoint_role=run.checkpoint_role, protocol=run.draw_protocol,
                 bender_path=str(root) if str(root).startswith('/home/') else '',
-                local_path=str(Path(run.local_root) / run.experiment / run.run_id),
+                local_path=str(Path(run.local_root) / local_group / run.run_id),
                 versions=software_versions(), command=list(sys.argv if command is None else command),
                 **(allocation or {'slurm_id': None, 'dependency': None}))
 

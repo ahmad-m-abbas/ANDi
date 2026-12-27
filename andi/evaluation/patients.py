@@ -35,7 +35,7 @@ def patient_collector(writer, subject_ids, evaluation_id, checkpoint_id):
 
 
 @contextmanager
-def patient_rows(path, subject_ids, evaluation_id, checkpoint_id):
+def patient_rows(path, subject_ids, evaluation_id, checkpoint_id, extra_rows=()):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() or len(set(subject_ids)) != len(subject_ids):
@@ -46,6 +46,7 @@ def patient_rows(path, subject_ids, evaluation_id, checkpoint_id):
         writer.writeheader()
 
         try:
+            writer.writerows(extra_rows)
             yield patient_collector(writer, subject_ids, evaluation_id, checkpoint_id)
             stream.flush()
             os.fsync(stream.fileno())

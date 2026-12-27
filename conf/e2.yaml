@@ -1,0 +1,12 @@
+defaults:
+  - infrastructure
+  - override experiment: e2
+  - _self_
+run:
+  experiment: e2
+  selection_rule: maximize mean synthetic-case Dice on calibration only
+hydra:
+  sweep:
+    dir: .
+evaluation:
+  path_to_csv: ${data.validation_split}
