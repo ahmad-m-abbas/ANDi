@@ -7,7 +7,7 @@ import torch
 from andi.evaluation.controls import score_three_filters
 from andi.evaluation.evaluate import read_score_csv
 from andi.evaluation.patients import patient_records, patient_writer
-from andi.runtime.records import complete_evaluation, immutable_json, prepare_evaluation, record_event
+from andi.runtime.records import complete_evaluation, evaluation_execution, immutable_json
 from experiments.e1_inference import SHAPE
 from experiments.e3_inputs import METHODS, stage_root, upstream
 from experiments.e3_maps import verify_map
@@ -77,15 +77,7 @@ def replay(config, attempt):
     fit_record, _ = read_fit(config, stage_root(config, provenance['fit_run']))
     if fit_record != provenance['fit'] or fit_record['sample_provenance']['cuda'] != provenance['cuda']:
         raise ValueError('Map artifact fit/backend provenance differs from the frozen reference')
-    evaluation = prepare_evaluation(attempt, config.run.evaluation_id, config)
-    record_event(evaluation, 'running')
-    try:
+    with evaluation_execution(attempt, config) as evaluation:
         immutable_json(evaluation / 'map-provenance.json', provenance)
         metrics = score(config, evaluation, [artifact / f'{subject}.npz' for subject in subjects], subjects)
-    except KeyboardInterrupt:
-        record_event(evaluation, 'interrupted')
-        raise
-    except Exception:
-        record_event(evaluation, 'failed')
-        raise
     return dict(metrics=metrics, evaluation=str(evaluation))

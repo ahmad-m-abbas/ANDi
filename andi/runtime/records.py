@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import csv
 from datetime import datetime, timezone
 import fcntl
@@ -6,9 +7,11 @@ import json
 import os
 from pathlib import Path
 import platform
+import resource
 import subprocess
 import sys
 import tempfile
+from time import perf_counter
 from uuid import uuid4
 
 from omegaconf import OmegaConf
@@ -153,6 +156,25 @@ def record_event(directory, status, **details):
     return record
 
 
+@contextmanager
+def attempt_execution(attempt):
+    started = perf_counter()
+    record_event(attempt, 'running')
+    status, exit_code, outcome = 'failed', 1, {}
+    try:
+        yield outcome
+        status, exit_code = 'completed', 0
+    except KeyboardInterrupt:
+        status, exit_code = 'interrupted', 130
+        raise
+    except Exception as error:
+        outcome['error'] = {'type': type(error).__name__, 'message': str(error)}
+        raise
+    finally:
+        record_event(attempt, status, seconds=perf_counter() - started, exit_code=exit_code,
+                     memory={'max_rss_kib': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}, **outcome)
+
+
 def prepare_evaluation(attempt, evaluation_id, config):
     attempt = Path(attempt)
     root = attempt.parents[1]
@@ -167,6 +189,20 @@ def prepare_evaluation(attempt, evaluation_id, config):
     immutable_text(path / 'config.yaml', OmegaConf.to_yaml(config, resolve=True))
     record_event(path, 'prepared')
     return path
+
+
+@contextmanager
+def evaluation_execution(attempt, config):
+    evaluation = prepare_evaluation(attempt, config.run.evaluation_id, config)
+    record_event(evaluation, 'running')
+    try:
+        yield evaluation
+    except KeyboardInterrupt:
+        record_event(evaluation, 'interrupted')
+        raise
+    except Exception:
+        record_event(evaluation, 'failed')
+        raise
 
 
 def complete_evaluation(path, metrics, patient_file, cohort_counts):

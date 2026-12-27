@@ -9,7 +9,7 @@ from andi.evaluation.controls import score_three_filters
 from andi.evaluation.evaluate import read_score_csv
 from andi.evaluation.metrics import dice
 from andi.evaluation.patients import patient_record, patient_records, patient_writer
-from andi.runtime.records import complete_evaluation, immutable_json, prepare_evaluation, record_event
+from andi.runtime.records import complete_evaluation, evaluation_execution, immutable_json
 from experiments.e1_inference import SHAPE
 from experiments.e2_inputs import RULES, SCORE_SCALE, dilation, filter_scores, load_calibration, load_maps
 
@@ -80,16 +80,8 @@ def score(config, evaluation, maps, labels, thresholds, conf):
 def replay(config, attempt):
     calibration, thresholds = load_calibration(config)
     conf = OmegaConf.to_container(config.evaluation, resolve=True)
-    evaluation = prepare_evaluation(attempt, config.run.evaluation_id, config)
-    record_event(evaluation, 'running')
-    try:
+    with evaluation_execution(attempt, config) as evaluation:
         immutable_json(evaluation / 'calibration.json', calibration)
         maps, labels = load_maps(config, conf, config.run.subjects.test, SHAPE)
         metrics = score(config, evaluation, torch.from_numpy(maps), torch.from_numpy(labels), thresholds, conf)
-    except KeyboardInterrupt:
-        record_event(evaluation, 'interrupted')
-        raise
-    except Exception:
-        record_event(evaluation, 'failed')
-        raise
     return dict(metrics=metrics, evaluation=str(evaluation))

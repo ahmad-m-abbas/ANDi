@@ -3,16 +3,16 @@ from pathlib import Path
 import re
 
 import numpy as np
-from omegaconf import OmegaConf
 
 from andi.objectives.e4 import validate_appearance
 from andi.runtime.artifacts import read_json
-from andi.runtime.configuration import SOURCE, absolute_path, identifier, validate_author_evaluation
+from andi.runtime.configuration import (
+    absolute_path, identifier, validate_author_csv_names, validate_author_evaluation, validate_author_settings,
+)
 from experiments.e2_inputs import author_split, load_maps, unpack_mask
 
 
 LEGACY_PROTOCOL = 'archived-derived-8-slices'
-STEP_RANGE = range(75, 200)
 
 
 def ordered_test(config):
@@ -29,9 +29,6 @@ def validate_replay(config):
         raise ValueError('Use a boolean audit switch and the original raw, MF3 and MF5 settings')
     if config.evaluation.dataset_path != config.data.path or config.evaluation.model != experiment.checkpoint.path:
         raise ValueError('Evaluator paths must agree with the BraTS21 and checkpoint configuration')
-    outputs = [Path(config.evaluation[key]).name for key in ('output', 'output_mf')]
-    if outputs != ['ANDi.csv', 'ANDi_mf.csv']:
-        raise ValueError('Preserve the original evaluation CSV names')
     identifier(experiment.checkpoint.id)
     if objective.get('_target_') != 'andi.objectives.e4.appearance_loss' or objective.get('_partial_') is not True:
         raise ValueError('Use the configured E4 appearance objective')
@@ -57,18 +54,8 @@ def validate_legacy_settings(config):
         raise ValueError('Endpoint weights must come from the recorded final update')
     if not re.fullmatch(r'[0-9a-f]{64}', checkpoint.recorded_digest or ''):
         raise ValueError('Provide the historical checkpoint identity from evaluation.json')
-    if config.evaluation.size_splits != 8:
-        raise ValueError('Archived E4 inference used eight-slice batches')
-    check_author_settings(config.evaluation, configured=True)
-
-
-def check_author_settings(values, *, configured):
-    author = OmegaConf.load(SOURCE / 'conf/eval.yml')
-    ignored = {'model', 'dataset_path', 'path_to_csv', 'output', 'output_mf'}
-    overrides = {'size_splits': 8} if configured else {'workers': 0}
-    changed = [key for key in author if key not in ignored and values.get(key) != overrides.get(key, author[key])]
-    if changed:
-        raise ValueError(f'Archived E4 scoring or inference settings differ: {changed}')
+    validate_author_csv_names(config.evaluation)
+    validate_author_settings(config.evaluation, overrides={'size_splits': 8})
 
 
 def legacy_provenance(config, subjects):
@@ -77,21 +64,25 @@ def legacy_provenance(config, subjects):
     if path.name != 'evaluation.json' or maps.resolve() != (path.parent / 'test/maps').resolve():
         raise ValueError('Use the archive evaluation record associated with its test/maps directory')
     record = read_json(path)
-    expected = dict(subjects=subjects, timesteps=list(STEP_RANGE),
+    timesteps = list(range(config.evaluation.start, config.evaluation.stop))
+    expected = dict(subjects=subjects, timesteps=timesteps,
                     checkpoint_sha256=checkpoint.recorded_digest, training_step=checkpoint.step)
     if any(record.get(key) != value for key, value in expected.items()):
         raise ValueError('Archived evaluation cohort, timesteps or checkpoint differs')
     archived = record['config']
     if archived['model'] != checkpoint.path or archived['dataset_path'] != config.data.path:
         raise ValueError('Archived model or dataset path differs')
-    check_author_settings(archived, configured=False)
+    validate_author_settings(archived, overrides={'workers': 0})
     selection = read_selection(config, record)
     training = read_training(config, record, selection)
+    endpoint = archived_endpoint(training)
+    if checkpoint.endpoint_step != endpoint:
+        raise ValueError(f'Configured endpoint differs from archived training budget ({endpoint} updates)')
     design = read_json(maps.parent / 'design.json')
-    if design['subjects'] != subjects or design['configs'] != {'baseline': list(STEP_RANGE)}:
+    if design['subjects'] != subjects or design['configs'] != {'baseline': timesteps}:
         raise ValueError('Map design does not cover the ordered test cohort and primary interval')
     return dict(evaluation=record, design=design, training_config=training, selection=selection,
-                draw_protocol=LEGACY_PROTOCOL, inference_slice_batch=8)
+                draw_protocol=LEGACY_PROTOCOL, inference_slice_batch=8, endpoint_step=endpoint)
 
 
 def read_training(config, record, selection):
@@ -110,6 +101,14 @@ def read_training(config, record, selection):
     if not record.get('torch') or not record.get('cuda') or not math.isfinite(record['healthy_validation_mse']):
         raise ValueError('Missing archived backend or validation-selection evidence')
     return training
+
+
+def archived_endpoint(training):
+    epochs, batch_size = training['epochs'], training['batch_size']
+    slices = training['identity']['train']['slice_count']
+    if any(type(value) is not int or value < 1 for value in (epochs, batch_size, slices)):
+        raise ValueError('Archived training configuration has an invalid update budget')
+    return epochs * ((slices + batch_size - 1) // batch_size)
 
 
 def read_selection(config, record):

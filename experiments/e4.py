@@ -1,6 +1,4 @@
-import resource
 import sys
-from time import perf_counter
 
 import hydra
 from hydra.core.hydra_config import HydraConfig
@@ -8,9 +6,9 @@ from hydra.types import RunMode
 from omegaconf import OmegaConf
 
 from andi.runtime.allocation import require_allocation
-from andi.runtime.configuration import validate
+from andi.runtime.configuration import validate, validate_inputs
 from andi.runtime.records import (
-    complete_evaluation, immutable_json, prepare_evaluation, prepare_run, record_event, resolve_source,
+    attempt_execution, complete_evaluation, evaluation_execution, immutable_json, prepare_run, resolve_source,
 )
 
 
@@ -23,16 +21,8 @@ def replay(config, attempt, subjects):
     immutable_json(attempt / 'input-provenance.json', provenance)
     if config.experiment.audit_only:
         return {'progress': {'verified_cases': len(subjects)}}
-    evaluation = prepare_evaluation(attempt, config.run.evaluation_id, config)
-    record_event(evaluation, 'running')
-    try:
+    with evaluation_execution(attempt, config) as evaluation:
         metrics = score(config, conf, evaluation, maps, labels, times, subjects)
-    except KeyboardInterrupt:
-        record_event(evaluation, 'interrupted')
-        raise
-    except Exception:
-        record_event(evaluation, 'failed')
-        raise
     return {'metrics': metrics, 'evaluation': str(evaluation), 'progress': {'scored_cases': len(subjects)}}
 
 
@@ -59,18 +49,9 @@ def score(config, conf, evaluation, maps, labels, times, subjects):
 
 
 def execute(config, attempt, subjects):
-    started = perf_counter()
-    record_event(attempt, 'running')
-    status, exit_code, outcome = 'failed', 1, {}
-    try:
-        outcome = replay(config, attempt, subjects)
-        status, exit_code = 'completed', 0
-    except KeyboardInterrupt:
-        status, exit_code = 'interrupted', 130
-        raise
-    finally:
-        record_event(attempt, status, seconds=perf_counter() - started, exit_code=exit_code,
-                     memory={'max_rss_kib': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}, **outcome)
+    with attempt_execution(attempt) as outcome:
+        validate_inputs(config, check_inputs=True)
+        outcome.update(replay(config, attempt, subjects))
 
 
 def run(config, overrides, allocation):
@@ -81,7 +62,7 @@ def run(config, overrides, allocation):
     if config.run.subjects and config.run.subjects != roles:
         raise ValueError('Configured subject roles differ from the ordered author test split')
     config.run.subjects = roles
-    config = validate(config)
+    config = validate(config, check_inputs=False)
     validate_replay(config)
     source, patch = resolve_source(config, None, '')
     if source['dirty'] or patch:

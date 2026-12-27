@@ -169,6 +169,8 @@ def load_maps(config, conf, subjects, volume_shape):
         raise ValueError('Author baseline has no successful output verification')
     if run['subjects'] != list(subjects):
         raise ValueError('Baseline subject order differs from the author test split')
+    if run['config'].get('dataset_path') != conf['dataset_path']:
+        raise ValueError('Baseline archive dataset path differs from the configured dataset')
     settings_match = all(run['config'][key] == conf[key] for key in INFERENCE_FIELDS)
     if run['checkpoint'] != conf['model'] or not settings_match:
         raise ValueError('Baseline is incompatible with E2 author-protocol replay')

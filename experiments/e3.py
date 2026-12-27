@@ -1,7 +1,5 @@
 import fcntl
-import resource
 import sys
-from time import perf_counter
 
 import hydra
 from hydra.core.hydra_config import HydraConfig
@@ -9,7 +7,7 @@ from hydra.types import RunMode
 
 from andi.runtime.allocation import require_allocation
 from andi.runtime.configuration import absolute_path, validate
-from andi.runtime.records import prepare_run, record_event, resolve_source
+from andi.runtime.records import attempt_execution, prepare_run, resolve_source
 
 
 def run(config, overrides, allocation):
@@ -59,20 +57,10 @@ def dispatch(config, attempt):
 
 
 def execute(config, attempt):
-    started = perf_counter()
-    record_event(attempt, 'running')
-    status, exit_code, outcome = 'failed', 1, {}
-    try:
+    with attempt_execution(attempt) as outcome:
         with (attempt.parents[1] / 'execution.lock').open('a') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            outcome = dispatch(config, attempt)
-        status, exit_code = 'completed', 0
-    except KeyboardInterrupt:
-        status, exit_code = 'interrupted', 130
-        raise
-    finally:
-        record_event(attempt, status, seconds=perf_counter() - started, exit_code=exit_code,
-                     memory={'max_rss_kib': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}, **outcome)
+            outcome.update(dispatch(config, attempt))
 
 
 @hydra.main(version_base='1.3', config_path='../conf', config_name='e3')

@@ -1,6 +1,4 @@
-import resource
 import sys
-from time import perf_counter
 
 import hydra
 from hydra.core.hydra_config import HydraConfig
@@ -8,7 +6,7 @@ from hydra.types import RunMode
 
 from andi.runtime.allocation import require_allocation
 from andi.runtime.configuration import validate, validate_author_evaluation
-from andi.runtime.records import prepare_run, record_event, resolve_source
+from andi.runtime.records import attempt_execution, prepare_run, resolve_source
 
 
 def validate_e2(config):
@@ -42,26 +40,15 @@ def run(config, overrides, allocation):
 
 
 def execute(config, attempt):
-    started = perf_counter()
-    record_event(attempt, 'running')
-    status, exit_code = 'failed', 1
-    outcome = {}
-    try:
+    with attempt_execution(attempt) as outcome:
         if config.experiment.action == 'inference':
             from experiments.e2_calibration import calibrate
 
-            outcome = calibrate(config, attempt)
+            outcome.update(calibrate(config, attempt))
         else:
             from experiments.e2_score import replay
 
-            outcome = replay(config, attempt)
-        status, exit_code = 'completed', 0
-    except KeyboardInterrupt:
-        status, exit_code = 'interrupted', 130
-        raise
-    finally:
-        record_event(attempt, status, seconds=perf_counter() - started, exit_code=exit_code,
-                     memory={'max_rss_kib': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}, **outcome)
+            outcome.update(replay(config, attempt))
 
 
 @hydra.main(version_base='1.3', config_path='../conf', config_name='e2')

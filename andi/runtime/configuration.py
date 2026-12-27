@@ -189,21 +189,31 @@ def validate_inputs(config, check_inputs):
             raise FileNotFoundError(path)
 
 
-def validate_author_evaluation(config, allow_worker_override=False):
-    evaluation = config.evaluation
-    names = tuple(Path(evaluation[key]).name for key in ('output', 'output_mf'))
-    if names != ('ANDi.csv', 'ANDi_mf.csv'):
-        raise ValueError('Preserve the original control CSV names')
-    released = OmegaConf.load(SOURCE / 'conf/data/brats21.yaml').checkpoint
-    if config.run.checkpoint_role != 'released-ema' or evaluation.model != released:
-        raise ValueError('Use the pinned released EMA')
+def validate_author_settings(evaluation, *, overrides=None, allow_worker_override=False):
     author = OmegaConf.load(SOURCE / 'conf/eval.yml')
+    expected = OmegaConf.to_container(author) | (overrides or {})
     excluded = {'dataset_path', 'path_to_csv', 'model', 'output', 'output_mf'}
     if allow_worker_override:
         excluded.add('workers')
-    changed = [key for key in author if key not in excluded and evaluation[key] != author[key]]
+    changed = [key for key, value in expected.items() if key not in excluded and evaluation.get(key) != value]
     if changed:
         raise ValueError(f'Preserve author evaluation settings: {", ".join(changed)}')
+    return author
+
+
+def validate_author_csv_names(evaluation):
+    names = tuple(Path(evaluation[key]).name for key in ('output', 'output_mf'))
+    if names != ('ANDi.csv', 'ANDi_mf.csv'):
+        raise ValueError('Preserve the original control CSV names')
+
+
+def validate_author_evaluation(config, allow_worker_override=False):
+    evaluation = config.evaluation
+    validate_author_csv_names(evaluation)
+    released = OmegaConf.load(SOURCE / 'conf/data/brats21.yaml').checkpoint
+    if config.run.checkpoint_role != 'released-ema' or evaluation.model != released:
+        raise ValueError('Use the pinned released EMA')
+    author = validate_author_settings(evaluation, allow_worker_override=allow_worker_override)
     if config.trainer.backend != 'reference':
         raise ValueError('Use the reference backend configuration')
     return author
