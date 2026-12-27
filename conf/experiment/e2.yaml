@@ -1,6 +1,14 @@
 action: inference
 preflight: false
 holdout_seed: 73
+checkpoint_id: released-ema-232
+kernels: [0, 3, '${evaluation.kernel_size}']
+threshold_grid:
+  minimum: 1.0e-6
+  maximum: 1.0e-3
+  count: 61
+recipes: [hyper, multi, patch]
+template_version: archived-mask-replay-v1
 inputs:
   templates: /home/s92aabba/ANDi/results/inference-comparison/templates
   anomaly_maps: /home/s92aabba/andi-runs/01-baseline/01-raw-export-test-20261214-v1
