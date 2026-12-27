@@ -29,3 +29,15 @@ def require_record_host():
     if platform.system() != 'Darwin':
         return require_allocation()
     return {'slurm_id': None, 'node': socket.gethostname(), 'dependency': None}
+
+
+def single_cuda_environment(include_capability=False):
+    import torch
+
+    if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
+        raise RuntimeError('Inference requires one allocated CUDA device')
+    env = dict(device=torch.cuda.get_device_name(), torch=str(torch.__version__),
+               cuda=torch.version.cuda, cudnn=torch.backends.cudnn.version())
+    if include_capability:
+        env['capability'] = list(torch.cuda.get_device_capability())
+    return env

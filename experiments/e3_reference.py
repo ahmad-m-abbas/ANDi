@@ -28,10 +28,7 @@ def log_residuals(values, delta):
 
 def sample_residuals(config, deviations, coordinates):
     x, y, z = coordinates.T
-    samples = log_residuals(deviations[z, :, :, x, y], config.experiment.reference.delta)
-    if not np.isfinite(samples).all():
-        raise ValueError('Nonfinite reference samples')
-    return samples
+    return log_residuals(deviations[z, :, :, x, y], config.experiment.reference.delta)
 
 
 def sample_file(config, path, coordinates):
@@ -63,6 +60,11 @@ def foreground(volume, label):
     return volume.gt(0).any(dim=0).numpy(), label.numpy()
 
 
+def load_subject_samples(config, path, subject_data, row):
+    brain, lesion = foreground(*subject_data)
+    return sample_file(config, path, sample_coordinates(config, brain, lesion, row))
+
+
 def fit(config, attempt):
     from andi.data.loading import MRI_Volume
 
@@ -75,9 +77,7 @@ def fit(config, attempt):
         raise ValueError('Dataset order differs from frozen reference subjects')
     samples = []
     for row, subject in enumerate(subjects):
-        brain, lesion = foreground(*dataset[row])
-        coordinates = sample_coordinates(config, brain, lesion, row)
-        samples.append(sample_file(config, artifact / f'{subject}.npz', coordinates))
+        samples.append(load_subject_samples(config, artifact / f'{subject}.npz', dataset[row], row))
         record_event(attempt, 'running', progress={'verified_reference_subjects': len(samples)})
     combined = np.concatenate(samples, axis=0)
     path = root / 'reference.json'

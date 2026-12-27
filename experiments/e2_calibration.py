@@ -8,6 +8,7 @@ from omegaconf import OmegaConf
 from andi.data.loading import MRI_Volume
 from andi.evaluation.evaluate import image_batches, load_model
 from andi.runtime.artifacts import read_json
+from andi.runtime.allocation import single_cuda_environment
 from andi.runtime.records import immutable_json, record_event
 from experiments.e1_inference import advance_noise, predict
 from experiments.e2_inputs import (
@@ -93,10 +94,7 @@ def collect(config, attempt, directory, grid):
     roles = config.run.subjects
     selected = set(roles.calibration) | set(roles.validation)
     root = attempt.parents[1]
-    if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
-        raise RuntimeError('E2 synthetic inference requires one allocated CUDA device')
-    immutable_json(root / 'cuda.json', dict(device=torch.cuda.get_device_name(), torch=str(torch.__version__),
-                                             cuda=torch.version.cuda, cudnn=torch.backends.cudnn.version()))
+    immutable_json(root / 'cuda.json', single_cuda_environment())
     torch.manual_seed(conf['seed'])
     torch.cuda.reset_peak_memory_stats()
     model, diffusion = load_model(conf, torch.device('cuda'))

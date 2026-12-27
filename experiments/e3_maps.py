@@ -7,12 +7,15 @@ import torch
 from andi.data.loading import MRI_Volume
 from andi.evaluation.evaluate import image_batches, load_model
 from andi.evaluation.postprocessing import gmean
+from andi.runtime.allocation import single_cuda_environment
 from andi.runtime.artifacts import write_maps
 from andi.runtime.records import immutable_json, record_event
 from experiments.e1_inference import SHAPE, advance_noise
 from experiments.e2_inputs import unpack_mask
-from experiments.e3_inputs import METHODS, MODALITIES, array, manifest, publish_manifest, stage_root
-from experiments.e3_reference import foreground, log_residuals, read_fit, sample_coordinates, sample_residuals
+from experiments.e3_inputs import METHODS, MODALITIES, array, manifest, stage_root
+from experiments.e3_reference import (
+    foreground, load_subject_samples, log_residuals, read_fit, sample_coordinates, sample_residuals,
+)
 
 
 def calibrated_maps(deviations, reference, delta):
@@ -40,26 +43,19 @@ def map_arrays(config, deviations, brain, lesion, reference):
     return dict(**maps, brain=np.packbits(brain), label=np.packbits(lesion))
 
 
-def cuda_environment():
-    if not torch.cuda.is_available() or torch.cuda.device_count() != 1:
-        raise RuntimeError('E3 inference requires one allocated CUDA device')
-    return dict(device=torch.cuda.get_device_name(), capability=list(torch.cuda.get_device_capability()),
-                torch=str(torch.__version__), cuda=torch.version.cuda, cudnn=torch.backends.cudnn.version())
-
-
 def collection_plan(config, root):
-    env = cuda_environment()
+    env = single_cuda_environment(include_capability=True)
     artifact = root / 'artifacts'
     if config.experiment.stage == 'sample':
         subjects = list(config.run.subjects.reference)
-        publish_manifest(artifact, manifest(config, root, subjects, cuda=env))
+        immutable_json(artifact / 'manifest.json', manifest(config, root, subjects, cuda=env))
         return subjects, None
     fit_root = stage_root(config, config.experiment.inputs.fit_run)
     fit_record, reference = read_fit(config, fit_root)
     if fit_record['sample_provenance']['cuda'] != env:
         raise ValueError('Map inference CUDA environment differs from the reference samples')
     subjects = list(config.run.subjects[config.experiment.cohort])
-    publish_manifest(artifact, manifest(config, root, subjects, cuda=env, fit=fit_record, fit_run=str(fit_root)))
+    immutable_json(artifact / 'manifest.json', manifest(config, root, subjects, cuda=env, fit=fit_record, fit_run=str(fit_root)))
     return subjects, reference
 
 
@@ -98,8 +94,6 @@ def infer_case(config, row, subject_data, path, model, diffusion, conf, referenc
 
 
 def generate(config, attempt):
-    from experiments.e3_reference import sample_file
-
     root = attempt.parents[1]
     artifact = root / 'artifacts'
     subjects, reference = collection_plan(config, root)
@@ -119,8 +113,7 @@ def generate(config, attempt):
             infer_case(config, row, dataset[row], path, model, diffusion, conf, reference)
         else:
             if subject in selected and reference is None:
-                brain, lesion = foreground(*dataset[row])
-                sample_file(config, path, sample_coordinates(config, brain, lesion, row))
+                load_subject_samples(config, path, dataset[row], row)
             elif subject in selected:
                 verify_map(path)
             advance_noise(conf, diffusion, 1)

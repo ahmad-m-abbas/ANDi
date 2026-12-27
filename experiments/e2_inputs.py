@@ -32,11 +32,16 @@ def author_split(configured, filename, count):
     return ids
 
 
-def subject_roles(config):
+def author_development_test(config):
     development = author_split(config.data.validation_split, 'scans_val.csv', 62)
     test = author_split(config.data.test_split, 'scans_test.csv', 251)
     if set(development).intersection(test):
         raise ValueError('Development and test cohorts overlap')
+    return development, test
+
+
+def subject_roles(config):
+    development, test = author_development_test(config)
     holdout = set(np.random.default_rng(config.experiment.holdout_seed).permutation(sorted(development))[::5])
     calibration = [subject for subject in development if subject not in holdout]
     validation = [subject for subject in development if subject in holdout]

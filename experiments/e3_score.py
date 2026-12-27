@@ -1,11 +1,11 @@
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import numpy as np
 from omegaconf import OmegaConf
 import torch
 
-from andi.evaluation.evaluate import read_score_csv, score_maps
+from andi.evaluation.controls import score_three_filters
+from andi.evaluation.evaluate import read_score_csv
 from andi.evaluation.patients import patient_records, patient_writer
 from andi.runtime.records import complete_evaluation, immutable_json, prepare_evaluation, record_event
 from experiments.e1_inference import SHAPE
@@ -27,7 +27,6 @@ def read_cohort(paths, method, shape):
 
 def score_method(config, conf, writer, subjects, method, paths, shape):
     maps, labels, normal, times = read_cohort(paths, method, shape)
-    raw, median = Path(conf['output']), Path(conf['output_mf'])
     rates = {}
     counts = normal.flatten(1).sum(dim=1).tolist()
 
@@ -39,25 +38,13 @@ def score_method(config, conf, writer, subjects, method, paths, shape):
             fps = (prediction.bool() & normal).flatten(1).sum(dim=1).tolist()
             rates[kernel] = [fp / count for fp, count in zip(fps, counts) if count]
 
-    def collect_extra(threshold, kernel, *values):
-        if kernel:
-            collect(threshold, kernel, *values)
-
-    score_maps(maps, labels, conf, patients=collect)
-    extra = config.experiment.kernels[1]
-    extra_csv = median.with_name(f'ANDi_mf{extra}.csv')
-    with TemporaryDirectory(dir=raw.parent) as temp:
-        duplicate = Path(temp) / raw.name
-        score_maps(maps, labels, conf | dict(kernel_size=extra, output=str(duplicate), output_mf=str(extra_csv)),
-                   patients=collect_extra)
-        if duplicate.read_bytes() != raw.read_bytes():
-            raise ValueError('Unfiltered score changed between the two median-filter passes')
-    return summarize(config, conf, method, rates, (raw, extra_csv, median))
+    outputs = score_three_filters(conf, maps, labels, config.experiment.kernels, collect)
+    return summarize(conf, method, rates, outputs)
 
 
-def summarize(config, conf, method, rates, paths):
+def summarize(conf, method, rates, outputs):
     metrics = {}
-    for kernel, path in zip(config.experiment.kernels, paths):
+    for kernel, path in outputs:
         group = rates[kernel]
         scores = read_score_csv(conf, path) | dict(nonlesion_fpr=float(np.mean(group)) if group else None,
                                                    nonlesion_fpr_n=len(group))

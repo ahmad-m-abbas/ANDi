@@ -4,9 +4,8 @@ import numpy as np
 from omegaconf import OmegaConf
 
 from andi.runtime.artifacts import read_json
-from andi.runtime.configuration import SOURCE, absolute_path, identifier
-from andi.runtime.records import immutable_json
-from experiments.e2_inputs import INFERENCE_FIELDS, author_split
+from andi.runtime.configuration import SOURCE, absolute_path, identifier, validate_author_evaluation
+from experiments.e2_inputs import INFERENCE_FIELDS, author_development_test
 
 MODALITIES = ('FLAIR', 'T1', 'T1ce', 'T2')
 METHODS = ('baseline', 'mean_clip', 'median_clip', 'mean_softplus', 'median_softplus')
@@ -14,10 +13,7 @@ ACTIONS = {'sample': 'inference', 'fit': 'replay', 'maps': 'inference', 'score':
 
 
 def ordered_roles(config):
-    development = author_split(config.data.validation_split, 'scans_val.csv', 62)
-    test = author_split(config.data.test_split, 'scans_test.csv', 251)
-    if set(development).intersection(test):
-        raise ValueError('Development and test cohorts overlap')
+    development, test = author_development_test(config)
     if config.experiment.preflight:
         return {'reference': development[:2], 'validation': development[16:18]}
     return {'reference': development[:16], 'validation': development[16:24], 'test': test}
@@ -32,30 +28,14 @@ def validate_stage(config):
         raise ValueError('Invalid E3 cohort for this stage')
     if config.evaluation.path_to_csv != config.data[f'{experiment.cohort}_split']:
         raise ValueError('E3 requires the author split for the configured cohort')
-    released = OmegaConf.load(SOURCE / 'conf/data/brats21.yaml').checkpoint
-    if config.run.checkpoint_role != 'released-ema' or experiment.checkpoint_id != 'released-ema-232':
-        raise ValueError('E3 requires the released EMA')
-    if config.evaluation.model != released or config.evaluation.dataset_path != config.data.path:
-        raise ValueError('E3 evaluator must use the configured BraTS21 inputs and the released EMA')
-    if config.trainer.backend != 'reference':
-        raise ValueError('E3 requires the reference backend configuration')
-    validate_science(config)
-
-
-def validate_science(config):
-    author = OmegaConf.load(SOURCE / 'conf/eval.yml')
-    excluded = {'dataset_path', 'path_to_csv', 'model', 'output', 'output_mf'}
-    changed = [key for key in author if key not in excluded and config.evaluation[key] != author[key]]
-    if changed:
-        raise ValueError(f'E3 requires unchanged author settings: {", ".join(changed)}')
-    if list(config.experiment.kernels) != [0, 3, author.kernel_size]:
+    if experiment.checkpoint_id != 'released-ema-232' or config.evaluation.dataset_path != config.data.path:
+        raise ValueError('E3 requires the released checkpoint ID and configured BraTS21 inputs')
+    author = validate_author_evaluation(config)
+    if list(experiment.kernels) != [0, 3, author.kernel_size]:
         raise ValueError('E3 requires the archived unfiltered, MF3 and MF5 settings')
-    rules = config.experiment.reference
-    if dict(rules) != dict(delta=1e-12, scale_floor=0.1, lesion_margin=3, sample_limit=2048, sample_seed=731003):
+    recipe = OmegaConf.load(SOURCE / 'conf/experiment/e3.yaml').reference
+    if experiment.reference != recipe:
         raise ValueError('Changing the archived reference recipe requires separate review')
-    names = tuple(Path(config.evaluation[key]).name for key in ('output', 'output_mf'))
-    if names != ('ANDi.csv', 'ANDi_mf.csv'):
-        raise ValueError('E3 preserves the original control CSV names')
 
 
 def identity(config):
@@ -99,10 +79,6 @@ def upstream(config, root, stage, subjects):
     if files != set(subjects):
         raise ValueError(f'Missing or unexpected {stage} artifact subjects: {root}')
     return artifact, provenance
-
-
-def publish_manifest(artifact, provenance):
-    immutable_json(artifact / 'manifest.json', provenance)
 
 
 def array(saved, key, shape, dtype):

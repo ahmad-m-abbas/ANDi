@@ -1,12 +1,12 @@
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import numpy as np
 from omegaconf import OmegaConf
 from scipy.ndimage import binary_dilation
 import torch
 
-from andi.evaluation.evaluate import read_score_csv, score_maps
+from andi.evaluation.controls import score_three_filters
+from andi.evaluation.evaluate import read_score_csv
 from andi.evaluation.metrics import dice
 from andi.evaluation.patients import patient_record, patient_records, patient_writer
 from andi.runtime.records import complete_evaluation, immutable_json, prepare_evaluation, record_event
@@ -43,26 +43,10 @@ def summarize(rows, kernels):
 
 
 def score_controls(conf, maps, labels, archive, kernels, collect):
-    unfiltered, extra, author = kernels
-    raw, median = Path(conf['output']), Path(conf['output_mf'])
-    extra_csv = median.with_name(f'ANDi_mf{extra}.csv')
-    score_maps(maps, labels, conf, patients=collect)
-
-    def collect_extra(threshold, kernel, *values):
-        if kernel != unfiltered:
-            collect(threshold, kernel, *values)
-
-    with TemporaryDirectory(dir=raw.parent) as temp:
-        duplicate = Path(temp) / raw.name
-        extra_conf = conf | dict(kernel_size=extra, output=str(duplicate), output_mf=str(extra_csv))
-        score_maps(maps, labels, extra_conf, patients=collect_extra)
-        if duplicate.read_bytes() != raw.read_bytes():
-            raise ValueError('Unfiltered control differs across median-filter settings')
-
-    archived_extra = archive / f'mf{extra}' / extra_csv.name
-    outputs = ((unfiltered, raw, archive / raw.name), (extra, extra_csv, archived_extra),
-               (author, median, archive / median.name))
-    for kernel, actual, expected in outputs:
+    outputs = score_three_filters(conf, maps, labels, kernels, collect)
+    for kernel, actual in outputs:
+        directory = archive / f'mf{kernel}' if kernel == kernels[1] else archive
+        expected = directory / actual.name
         if actual.read_bytes() != expected.read_bytes():
             raise ValueError(f'Original scorer differs from archived author baseline: {expected}')
         yield kernel, read_score_csv(conf, actual)

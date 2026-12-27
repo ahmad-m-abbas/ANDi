@@ -189,6 +189,26 @@ def validate_inputs(config, check_inputs):
             raise FileNotFoundError(path)
 
 
+def validate_author_evaluation(config, allow_worker_override=False):
+    evaluation = config.evaluation
+    names = tuple(Path(evaluation[key]).name for key in ('output', 'output_mf'))
+    if names != ('ANDi.csv', 'ANDi_mf.csv'):
+        raise ValueError('Preserve the original control CSV names')
+    released = OmegaConf.load(SOURCE / 'conf/data/brats21.yaml').checkpoint
+    if config.run.checkpoint_role != 'released-ema' or evaluation.model != released:
+        raise ValueError('Use the pinned released EMA')
+    author = OmegaConf.load(SOURCE / 'conf/eval.yml')
+    excluded = {'dataset_path', 'path_to_csv', 'model', 'output', 'output_mf'}
+    if allow_worker_override:
+        excluded.add('workers')
+    changed = [key for key in author if key not in excluded and evaluation[key] != author[key]]
+    if changed:
+        raise ValueError(f'Preserve author evaluation settings: {", ".join(changed)}')
+    if config.trainer.backend != 'reference':
+        raise ValueError('Use the reference backend configuration')
+    return author
+
+
 def validate_evaluation_outputs(config, fresh=False):
     directory = absolute_path(config.paths.evaluation, output=True) / 'original-csv-outputs'
     paths = [absolute_path(config.evaluation[key], output=True) for key in ('output', 'output_mf')]
