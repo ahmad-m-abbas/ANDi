@@ -1,0 +1,5 @@
+_target_: andi.models.uncertainty.build_uncertainty_unet
+c_in: ${training.channels}
+c_out: 8
+img_size: ${training.size}
+device: ${trainer.device}

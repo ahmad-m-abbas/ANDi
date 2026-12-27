@@ -1,0 +1,8 @@
+defaults:
+  - released
+  - _self_
+draw_protocol: author-global-155-slices
+slice_batch: 155
+maps: ${author_replay.baseline_maps}
+provenance: ${experiment.archive.maps}/run.json
+storage: null

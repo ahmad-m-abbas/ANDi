@@ -1,0 +1,10 @@
+defaults:
+  - legacy
+  - _self_
+arm: mse
+report: ${experiment.archive.root}/reports/mse
+map_root: /local/nvme/s92aabba/andi-e5-evaluations/mse
+storage: ${experiment.archive.report}/storage.json
+checkpoint_id: mse-seed2026
+checkpoint_path: ${experiment.archive.report}/selected_ema_ckpt.pt
+checkpoint_digest: 76baeaa78843e7fbf4bbbfb005f46017ed59842648271c58334be5fc46e89950

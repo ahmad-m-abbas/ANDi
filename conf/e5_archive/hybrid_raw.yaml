@@ -1,0 +1,8 @@
+defaults:
+  - legacy
+  - _self_
+arm: hybrid
+job: 311678
+checkpoint_id: hybrid-seed2026
+checkpoint_path: ${experiment.archive.root}/training/hybrid/e5-hybrid-seed2026-6a85567e/selected_ema_ckpt.pt
+checkpoint_digest: 282f4fa4275d5b5ab145551881338a28d1e776c3c96e36f38dc6e8bc15b4f35f

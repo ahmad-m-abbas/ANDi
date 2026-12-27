@@ -1,0 +1,11 @@
+defaults:
+  - legacy
+  - _self_
+arm: released
+loss_type: mse
+job: 311680
+selection_rule: fixed released checkpoint
+checkpoint_role: released-ema
+checkpoint_id: ${author_replay.checkpoint_id}
+checkpoint_path: ${data.checkpoint}
+checkpoint_digest: ff76a1fadd74e839fea6d993f0b17b1e830d1a0bf127ef2f2e1e10afd92216bb
