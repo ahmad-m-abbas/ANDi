@@ -1,0 +1,12 @@
+defaults:
+  - infrastructure
+  - override experiment: e3
+  - _self_
+run:
+  experiment: e3
+  selection_rule: fixed released EMA and ordered development-only reference
+evaluation:
+  path_to_csv: ${data.validation_split}
+hydra:
+  sweep:
+    dir: .

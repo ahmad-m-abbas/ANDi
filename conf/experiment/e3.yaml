@@ -1,0 +1,18 @@
+action: inference
+stage: sample
+cohort: validation
+preflight: false
+checkpoint_id: released-ema-232
+kernels: [0, 3, '${evaluation.kernel_size}']
+reference:
+  delta: 1.0e-12
+  scale_floor: 0.1
+  lesion_margin: 3
+  sample_limit: 2048
+  sample_seed: 731003
+inputs:
+  parent_run: null
+  anomaly_maps: null
+  provenance: null
+  fit_run: null
+local_record_group: 04-e3
