@@ -24,18 +24,22 @@ def patient_record(subject, value, prediction, truth, threshold, kernel, evaluat
                 fpr=(predicted - tp) / (size - positives) if size != positives else '', seconds='')
 
 
+def patient_records(subject_ids, evaluation_id, checkpoint_id, threshold, kernel, dice_values, segmentation, labels):
+    if len(dice_values) != len(subject_ids):
+        raise ValueError('Patient score count differs from ordered subjects')
+    for subject, value, prediction, truth in zip(subject_ids, dice_values, segmentation, labels):
+        yield patient_record(subject, value, prediction, truth, threshold, kernel, evaluation_id, checkpoint_id)
+
+
 def patient_collector(writer, subject_ids, evaluation_id, checkpoint_id):
     def collect(threshold, kernel, dice_values, segmentation, labels):
-        if len(dice_values) != len(subject_ids):
-            raise ValueError('Patient score count differs from ordered subjects')
-        for subject, value, prediction, truth in zip(subject_ids, dice_values, segmentation, labels):
-            writer.writerow(patient_record(subject, value, prediction, truth, threshold, kernel,
-                                           evaluation_id, checkpoint_id))
+        writer.writerows(patient_records(subject_ids, evaluation_id, checkpoint_id,
+                                         threshold, kernel, dice_values, segmentation, labels))
     return collect
 
 
 @contextmanager
-def patient_rows(path, subject_ids, evaluation_id, checkpoint_id):
+def patient_writer(path, subject_ids):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() or len(set(subject_ids)) != len(subject_ids):
@@ -46,9 +50,15 @@ def patient_rows(path, subject_ids, evaluation_id, checkpoint_id):
         writer.writeheader()
 
         try:
-            yield patient_collector(writer, subject_ids, evaluation_id, checkpoint_id)
+            yield writer
             stream.flush()
             os.fsync(stream.fileno())
             os.link(pending, path)
         finally:
             pending.unlink()
+
+
+@contextmanager
+def patient_rows(path, subject_ids, evaluation_id, checkpoint_id):
+    with patient_writer(path, subject_ids) as writer:
+        yield patient_collector(writer, subject_ids, evaluation_id, checkpoint_id)

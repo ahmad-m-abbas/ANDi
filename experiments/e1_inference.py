@@ -4,12 +4,11 @@ from time import perf_counter
 import numpy as np
 import torch
 
+from andi.data.brats import VOLUME_SHAPE as SHAPE
 from andi.data.loading import MRI_Volume
 from andi.evaluation.evaluate import image_batches
 from andi.evaluation.postprocessing import gmean
 from andi.runtime.artifacts import ensure_json, read_json, write_json, write_maps
-
-SHAPE = (128, 128, 155)
 
 
 def subject_ids(conf, split):

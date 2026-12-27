@@ -1,0 +1,17 @@
+action: inference
+preflight: false
+holdout_seed: 73
+checkpoint_id: ${author_replay.checkpoint_id}
+kernels: ${author_replay.kernels}
+threshold_grid:
+  minimum: 1.0e-6
+  maximum: 1.0e-3
+  count: 61
+recipes: [hyper, multi, patch]
+template_version: archived-mask-replay-v1
+inputs:
+  templates: /home/s92aabba/ANDi/results/inference-comparison/templates
+  anomaly_maps: ${author_replay.baseline_maps}
+  provenance: ${experiment.inputs.anomaly_maps}/run.json
+  calibration: null
+local_record_group: 03-e2

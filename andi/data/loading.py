@@ -20,6 +20,9 @@ from torch.utils.data import DataLoader, Dataset
 from torchvision import transforms
 
 
+from andi.data.brats import VOLUME_SHAPE
+
+
 class LMDBDataset(Dataset):
     """To load slices saved in a Lightning Memory-Mapped Database (LMDB).
     The numpy files in the LMDB are created by the split_healthy.py script.
@@ -119,7 +122,7 @@ class MRIDataVolume(Dataset):
         )
         mask[mask < 1] = 0
         mask = torch.from_numpy(mask)
-        mask = F.interpolate(mask[None, None], [128, 128, 155], mode="nearest-exact")
+        mask = F.interpolate(mask[None, None], VOLUME_SHAPE, mode="nearest-exact")
         mask = mask[0, 0].type(torch.bool)
         if self.hist == True:
             img = np.stack([x for x in images])
