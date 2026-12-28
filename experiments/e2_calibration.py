@@ -81,7 +81,7 @@ def subject_curves(config, volume, label, directory, subject, score, grid, struc
         torch.cuda.set_rng_state(noise)
         scores = score(changed)
         torch.testing.assert_close(torch.cuda.get_rng_state(), next_noise, rtol=0, atol=0)
-        unchanged = ~(changed != volume).any(dim=(0, 1, 2)).numpy()
+        unchanged = ~(changed != volume).flatten(0, 2).any(dim=0).numpy()
         np.testing.assert_allclose(scores[..., unchanged], clean[..., unchanged], rtol=1e-5, atol=1e-10)
         values = curves(scores, truth, valid, grid, config.experiment.kernels, structure)
         rows.append(dict(recipe=recipe, original_voxels=original_count, eligible_voxels=int(truth.sum()),
