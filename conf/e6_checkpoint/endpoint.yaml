@@ -1,0 +1,8 @@
+role: endpoint-ema
+rule: fixed endpoint EMA after 232 passes
+id: ${experiment.archive.arm}-endpoint-${experiment.checkpoint.step}
+report: ${experiment.archive.arm}-final-ema-evaluation
+path: ${experiment.report}/final-ema.pt
+step: ${experiment.archive.endpoint.step}
+sha256: ${experiment.archive.endpoint.sha256}
+node_maps: ${experiment.archive.endpoint.node_maps}
