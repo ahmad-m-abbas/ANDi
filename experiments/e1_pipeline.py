@@ -275,3 +275,8 @@ def run_candidate_preflight(args, conf):
 
 STEPS.update({'candidate-test': run_candidate_test, 'candidate-score': run_candidate_score,
               'candidate-preflight': run_candidate_preflight})
+
+
+from experiments.e1_ranges import run_range_pilot_cpu, run_range_pilot_gpu
+
+STEPS.update({'range-pilot-gpu': run_range_pilot_gpu, 'range-pilot-cpu': run_range_pilot_cpu})
