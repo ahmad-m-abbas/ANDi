@@ -205,7 +205,7 @@ class Diffusion:
         x = (x * 255).type(torch.uint8)
         return x
 
-    def normative_diffusion(self, model, images, start=75, stop=200, pyramid=False, discount = 0.8):
+    def normative_diffusion(self, model, images, start=75, stop=200, pyramid=False, discount = 0.8, timesteps=None):
         """This method calculates the deviations for each time step t in the interval T_l, T_u.
         In the ANDi paper this method corresponds to line 3 to 9 in the pseudo-code.
 
@@ -233,13 +233,17 @@ class Diffusion:
             stop = self.noise_steps
         if start == 0:
             start = 1
+        selected = list(range(start, stop)) if timesteps is None else list(timesteps)
+        if not selected or selected != sorted(set(selected)) or selected[0] < start or selected[-1] >= stop:
+            raise ValueError("Timesteps must be unique, ascending and inside the configured range")
+        columns = {step: index for index, step in enumerate(selected)}
         num_images = images.shape[0]
         model.eval()
         with torch.no_grad():
             dts = torch.zeros(
                 (
                     num_images,
-                    stop - start,
+                    len(selected),
                     images.shape[1],
                     images.shape[2],
                     images.shape[3],
@@ -250,11 +254,13 @@ class Diffusion:
             for i in tqdm(reversed(range(start, stop)), position=0):
                 t = (torch.ones(num_images) * i).long().to(self.device)
                 x_t, noise = self.noise_images(images, t, pyramid=pyramid, discount=discount)
+                if i not in columns:
+                    continue
                 predicted_noise = model(x_t, t)
                 mu_theta = self.ddpm_mu_t(x_t, predicted_noise, t)
                 mu_q = self.ddpm_mu_t(x_t, noise, t)
                 d_t = (mu_q - mu_theta) ** 2
-                dts[:, i - start] = d_t
+                dts[:, columns[i]] = d_t
         return dts
 
     def normative_blocks(
