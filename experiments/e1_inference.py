@@ -132,8 +132,26 @@ def preflight(conf, model, diffusion, output):
                author_stream_end_state_matches=True))
 
 
+def time_schedule(conf, model, diffusion, batches, name, steps, state, after, expected):
+    torch.cuda.set_rng_state(state)
+    torch.cuda.reset_peak_memory_stats()
+    maps, seconds, deviations = predict(conf, model, diffusion, batches, {name: steps}, sparse=True)
+    del deviations
+    torch.testing.assert_close(torch.cuda.get_rng_state(), after, atol=0, rtol=0)
+    np.testing.assert_allclose(maps[name], expected, rtol=1e-5, atol=1e-10)
+    return seconds, torch.cuda.max_memory_allocated(), float(np.abs(maps[name] - expected).max())
+
+
 def timing(conf, model, diffusion, output, configs, ids):
+    if conf['timing_subjects'] != 8 or conf['timing_warmups'] != 1 or conf['timing_repetitions'] != 3 or len(configs) != 5:
+        raise ValueError('Controlled benchmark requires eight subjects, five frozen schedules, one warm-up and three repeats')
     panel = [ids[i] for i in np.linspace(0, len(ids) - 1, conf['timing_subjects'], dtype=int)]
+    ensure_json(output / 'timing/protocol.json', dict(subjects=panel, configs=configs,
+                warmups_per_schedule=1, measured_repetitions=3,
+                timing_boundary='synchronized model calls, skipped noise draws, CPU transfer and temporal/modality aggregation; excludes input preparation, output writes, parity assertions and scoring',
+                parameter_dtype=str(next(model.parameters()).dtype), tf32_matmul=torch.backends.cuda.matmul.allow_tf32,
+                tf32_cudnn=torch.backends.cudnn.allow_tf32, seed=conf['seed'],
+                references='transient in-memory dense125 reference maps; never persisted'))
     dataset = MRI_Volume(conf).dataset
     for row, subject in enumerate(ids):
         path = output / 'timing' / f'{subject}.json'
@@ -146,24 +164,29 @@ def timing(conf, model, diffusion, output, configs, ids):
             torch.cuda.synchronize()
             preparation = perf_counter() - started
             state = torch.cuda.get_rng_state()
-            after = None
-            results = {}
+            reference, _, deviations = predict(conf, model, diffusion, batches, configs)
+            after = torch.cuda.get_rng_state()
+            del deviations
+            results = {name: dict(samples_s=[], peaks=[], max_abs=0.0) for name in configs}
             methods = list(configs)
-            for index in np.roll(np.arange(len(methods)), panel.index(subject)):
-                name = methods[index]
-                torch.cuda.set_rng_state(state)
-                torch.cuda.reset_peak_memory_stats()
-                maps, seconds, deviations = predict(conf, model, diffusion, batches, {name: configs[name]}, sparse=True)
-                del deviations
-                current = torch.cuda.get_rng_state()
-                if after is not None:
-                    torch.testing.assert_close(current, after, atol=0, rtol=0)
-                after = current
-                with np.load(output / 'test' / f'{subject}.npz', allow_pickle=False) as saved:
-                    np.testing.assert_allclose(maps[name], saved[name], rtol=1e-5, atol=1e-10)
-                results[name] = dict(inference_s=seconds, total_s=seconds + preparation,
-                                     peak_cuda_bytes=torch.cuda.max_memory_allocated())
-            write_json(path, dict(subject=subject, results=results))
+            for repetition in range(1 + conf['timing_repetitions']):
+                order = np.roll(np.arange(len(methods)), panel.index(subject) + repetition)
+                for index in order:
+                    name = methods[index]
+                    seconds, peak, difference = time_schedule(conf, model, diffusion, batches, name,
+                                               configs[name], state, after, reference[name])
+                    results[name]['max_abs'] = max(results[name]['max_abs'], difference)
+                    if repetition:
+                        results[name]['samples_s'].append(seconds)
+                        results[name]['peaks'].append(peak)
+            for result in results.values():
+                result['inference_s'] = float(np.median(result['samples_s']))
+                result['total_s'] = result['inference_s'] + preparation
+                result['peak_cuda_bytes'] = max(result.pop('peaks'))
+            del reference
+            torch.cuda.set_rng_state(after)
+            write_json(path, dict(subject=subject, results=results, rng_end_state_matches=True))
+            print(f'Controlled timing complete: {subject}', flush=True)
         if subject == panel[-1]:
             break
     summarize_timing(output, configs, panel)
