@@ -1,0 +1,5 @@
+_target_: andi.models.unet.UNet
+c_in: ${training.channels}
+c_out: ${training.channels}
+img_size: ${training.size}
+device: ${trainer.device}
