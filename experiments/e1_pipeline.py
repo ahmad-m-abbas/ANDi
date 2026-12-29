@@ -10,7 +10,7 @@ from experiments.e1_inference import candidate_preflight, SHAPE, infer, prefligh
 from experiments.e1_selection import candidates
 
 REPO = Path(__file__).resolve().parents[1]
-TEST_STEPS = {'test', 'score', 'timing', 'candidate-test', 'candidate-score'}
+TEST_STEPS = {'test', 'score', 'timing', 'candidate-test', 'candidate-score', 'components'}
 
 
 def load_config(args):
@@ -284,3 +284,7 @@ STEPS.update({'range-pilot-gpu': run_range_pilot_gpu, 'range-pilot-cpu': run_ran
 from experiments.e1_ranges import run_range_gpu, run_range_cpu
 
 STEPS.update({'range-gpu': run_range_gpu, 'range-cpu': run_range_cpu})
+
+from experiments.e1_components import run_components
+
+STEPS['components'] = run_components
