@@ -1,0 +1,2 @@
+backend: reference
+device: cuda

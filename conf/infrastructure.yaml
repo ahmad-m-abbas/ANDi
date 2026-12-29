@@ -1,0 +1,48 @@
+defaults:
+  - author_evaluation@evaluation
+  - author_training@training
+  - repository_paths@data
+  - data: brats21
+  - model: unet
+  - objective: ddpm
+  - trainer: reference
+  - training_profile: ${trainer}
+  - experiment: infrastructure
+  - override hydra/job_logging: disabled
+  - override hydra/hydra_logging: disabled
+  - _self_
+run:
+  experiment: infrastructure
+  run_id: ???
+  attempt_id: ???
+  evaluation_id: ???
+  output_root: /home/s92aabba/andi-runs
+  local_root: /Users/ahmadabbas/Desktop/Masters/ANDi-run-records
+  source_file: null
+  checkpoint_role: released-ema
+  selection_rule: fixed released checkpoint
+  seed: 73
+  draw_protocol: author-global-155-slices
+  subjects: {}
+paths:
+  run: ${run.output_root}/${run.experiment}/${run.run_id}
+  attempt: ${paths.run}/attempts/${run.attempt_id}
+  evaluation: ${paths.run}/evaluations/${run.evaluation_id}
+evaluation:
+  seed: ${run.seed}
+  model: ${data.checkpoint}
+  dataset_path: ${data.path}
+  path_to_csv: ${data.test_split}
+  output: ${paths.evaluation}/original-csv-outputs/ANDi.csv
+  output_mf: ${paths.evaluation}/original-csv-outputs/ANDi_mf.csv
+training:
+  dataset_path: ${data.training_slices}
+hydra:
+  job:
+    chdir: false
+  run:
+    dir: .
+  sweep:
+    dir: ${run.local_root}/infrastructure/multirun/${run.run_id}
+    subdir: ${hydra.job.num}
+  output_subdir: null

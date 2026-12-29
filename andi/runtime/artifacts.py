@@ -1,7 +1,5 @@
 import json
 
-import numpy as np
-
 
 def write_json(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -11,6 +9,7 @@ def write_json(path, data):
 
 
 def write_maps(path, **arrays):
+    import numpy as np
     path.parent.mkdir(parents=True, exist_ok=True)
     pending = path.with_suffix('.partial')
     with pending.open('wb') as stream:

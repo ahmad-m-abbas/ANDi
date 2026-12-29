@@ -1,0 +1,2 @@
+_target_: andi.objectives.ddpm.noise_mse
+_partial_: true

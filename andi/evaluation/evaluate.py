@@ -17,7 +17,7 @@ from andi.runtime.artifacts import write_json
 
 
 @torch.no_grad()
-def score_maps(anomaly_map, my_labels, conf):
+def score_maps(anomaly_map, my_labels, conf, patients=None):
     threshold_test = [
         round(x, 3)
         for x in np.arange(conf["thr_start"], conf["thr_end"], conf["thr_step"])
@@ -53,10 +53,14 @@ def score_maps(anomaly_map, my_labels, conf):
         dice_scores[key].extend(
             [float(x) for x in dice(segmentation, my_labels)]
         )
+        if patients is not None:
+            patients(key, 0, dice_scores[key], segmentation, my_labels)
         dice_scores[key] = np.mean(np.asarray(dice_scores[key]))
         dice_scores_mf[key].extend(
             [float(x) for x in dice(segmentation_mf, my_labels)]
         )
+        if patients is not None:
+            patients(key, conf['kernel_size'], dice_scores_mf[key], segmentation_mf, my_labels)
         dice_scores_mf[key] = np.mean(np.asarray(dice_scores_mf[key]))
 
     yen_segmentation = torch.zeros_like(anomaly_map)
@@ -71,6 +75,8 @@ def score_maps(anomaly_map, my_labels, conf):
     dice_scores["yen"].extend(
         [float(x) for x in dice(yen_segmentation, my_labels)]
     )
+    if patients is not None:
+        patients('yen', 0, dice_scores['yen'], yen_segmentation, my_labels)
     dice_scores["yen"] = np.mean(np.asarray(dice_scores["yen"]))
 
     for j, volume in enumerate(anomaly_map_mf):
@@ -82,6 +88,8 @@ def score_maps(anomaly_map, my_labels, conf):
     dice_scores_mf["yen"].extend(
         [float(x) for x in dice(yen_segmentation, my_labels)]
     )
+    if patients is not None:
+        patients('yen', conf['kernel_size'], dice_scores_mf['yen'], yen_segmentation, my_labels)
     dice_scores_mf["yen"] = np.mean(np.asarray(dice_scores_mf["yen"]))
 
     dice_scores["AUPRC"] = my_auprs["aupr no median"][0]

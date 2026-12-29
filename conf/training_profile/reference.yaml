@@ -1,0 +1,8 @@
+name: author-accelerate-reference
+author_training_seed: unknown
+provenance:
+  recipe: unchanged-public-conf-train-yml
+  workers: author-config-training-workers
+  shuffle: author-loader-shuffle-true
+workers: ${training.workers}
+shuffle: true
