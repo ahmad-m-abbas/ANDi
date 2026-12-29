@@ -280,3 +280,7 @@ STEPS.update({'candidate-test': run_candidate_test, 'candidate-score': run_candi
 from experiments.e1_ranges import run_range_pilot_cpu, run_range_pilot_gpu
 
 STEPS.update({'range-pilot-gpu': run_range_pilot_gpu, 'range-pilot-cpu': run_range_pilot_cpu})
+
+from experiments.e1_ranges import run_range_gpu, run_range_cpu
+
+STEPS.update({'range-gpu': run_range_gpu, 'range-cpu': run_range_cpu})

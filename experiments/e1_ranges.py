@@ -84,3 +84,49 @@ def run_range_pilot_cpu(args, conf):
         for subject in design['subjects']:
             (args.output / name / 'maps' / f'{subject}.npz').unlink()
     write_json(args.output / 'maps-discarded.json', dict(subjects=design['subjects'], windows=list(design['windows'])))
+
+
+def main_range_design(args, conf):
+    design = pilot_design(conf)
+    if args.candidate not in design['windows']:
+        raise ValueError('Choose an approved range name')
+    subjects = subject_ids(conf, 'val')[conf['calibration_subjects']:]
+    if len(subjects) != 54:
+        raise ValueError('Main range study requires the existing 54 selection subjects')
+    return subjects, design['windows'][args.candidate]
+
+
+def run_range_gpu(args, conf):
+    from experiments.e1_pipeline import prepare_inference
+
+    subjects, window = main_range_design(args, conf)
+    root = args.output / args.candidate
+    local = conf | dict(start=window['start'], stop=window['stop'])
+    model, diffusion = prepare_inference(local, root)
+    torch.cuda.reset_peak_memory_stats()
+    infer(local, model, diffusion, root / 'maps', 'val', subjects, window['configs'])
+    differences = verify_control(root / 'maps', Path(conf['range_reference_maps']), subjects) if args.candidate == 'original' else {}
+    write_json(root / 'gpu-passed.json', dict(subjects=subjects, window=window,
+               control_max_abs=differences, peak_cuda_bytes=torch.cuda.max_memory_allocated(),
+               host_max_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss))
+
+
+def run_range_cpu(args, conf):
+    subjects, window = main_range_design(args, conf)
+    root = args.output / args.candidate
+    gpu = read_json(root / 'gpu-passed.json')
+    if gpu['subjects'] != subjects or gpu['window'] != window:
+        raise ValueError('Range inference evidence differs')
+    configs = window['configs']
+    if read_json(root / 'maps/design.json') != dict(subjects=subjects, configs=configs):
+        raise ValueError('Range map design differs')
+    for subject in subjects:
+        verify_saved_maps(root / 'maps' / f'{subject}.npz', configs)
+    results = score_saved_maps(conf, root / 'maps', subjects, configs, root / 'metrics', SHAPE)
+    for name in configs:
+        if cached_scores(conf, root / 'metrics' / name, (3, 5)) != results[name]:
+            raise ValueError('Incomplete scores; range maps retained')
+    write_json(root / 'complete.json', dict(subjects=subjects, window=window, results=results))
+    for subject in subjects:
+        (root / 'maps' / f'{subject}.npz').unlink()
+    write_json(root / 'maps-discarded.json', dict(subjects=subjects))
