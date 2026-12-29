@@ -1,0 +1,8 @@
+# @package _global_
+author_replay:
+  checkpoint_id: released-ema-232
+  kernels: [0, 3, 5]
+  baseline_maps: /home/s92aabba/andi-runs/01-baseline/01-raw-export-test-20261214-v1
+hydra:
+  sweep:
+    dir: .

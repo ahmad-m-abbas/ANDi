@@ -6,6 +6,8 @@ import re
 from hydra.core.config_store import ConfigStore
 from omegaconf import MISSING, OmegaConf
 
+AUTHOR_DRAW_PROTOCOL = 'author-global-155-slices'
+
 SOURCE = Path(__file__).resolve().parents[2]
 ConfigStore.instance().store(name='author_evaluation', node=OmegaConf.load(SOURCE / 'conf/eval.yml'))
 ConfigStore.instance().store(name='author_training', node=OmegaConf.load(SOURCE / 'conf/train.yml'))
@@ -110,6 +112,7 @@ class Configuration:
     experiment: Dict[str, Any] = field(default_factory=dict)
     evaluation: Evaluation = field(default_factory=Evaluation)
     training: Training = field(default_factory=Training)
+    author_replay: Dict[str, Any] = field(default_factory=dict)
     paths: Dict[str, str] = field(default_factory=dict)
 
 
@@ -189,6 +192,36 @@ def validate_inputs(config, check_inputs):
             raise FileNotFoundError(path)
 
 
+def validate_author_settings(evaluation, *, overrides=None, allow_worker_override=False):
+    author = OmegaConf.load(SOURCE / 'conf/eval.yml')
+    expected = OmegaConf.to_container(author) | (overrides or {})
+    excluded = {'dataset_path', 'path_to_csv', 'model', 'output', 'output_mf'}
+    if allow_worker_override:
+        excluded.add('workers')
+    changed = [key for key, value in expected.items() if key not in excluded and evaluation.get(key) != value]
+    if changed:
+        raise ValueError(f'Preserve author evaluation settings: {", ".join(changed)}')
+
+
+def validate_author_csv_names(evaluation):
+    names = tuple(Path(evaluation[key]).name for key in ('output', 'output_mf'))
+    if names != ('ANDi.csv', 'ANDi_mf.csv'):
+        raise ValueError('Preserve the original control CSV names')
+
+
+def validate_author_evaluation(config, allow_worker_override=False):
+    evaluation = config.evaluation
+    validate_author_csv_names(evaluation)
+    if evaluation.dataset_path != config.data.path:
+        raise ValueError('Evaluator dataset differs from the configured BraTS21 dataset')
+    released = OmegaConf.load(SOURCE / 'conf/data/brats21.yaml').checkpoint
+    if config.run.checkpoint_role != 'released-ema' or evaluation.model != released:
+        raise ValueError('Use the pinned released EMA')
+    validate_author_settings(evaluation, allow_worker_override=allow_worker_override)
+    if config.trainer.backend != 'reference':
+        raise ValueError('Use the reference backend configuration')
+
+
 def validate_evaluation_outputs(config, fresh=False):
     directory = absolute_path(config.paths.evaluation, output=True) / 'original-csv-outputs'
     paths = [absolute_path(config.evaluation[key], output=True) for key in ('output', 'output_mf')]
@@ -202,9 +235,9 @@ def validate_protocol(config):
     if config.run.seed != config.evaluation.seed:
         raise ValueError('Run and evaluator seeds differ')
     protocol = config.run.draw_protocol
-    if protocol == 'author-global-155-slices' and config.evaluation.size_splits != 155:
+    if protocol == AUTHOR_DRAW_PROTOCOL and config.evaluation.size_splits != 155:
         raise ValueError('Author-global protocol requires the original 155-slice layout')
-    if config.experiment.action in ('inference', 'replay') and protocol != 'author-global-155-slices':
+    if config.experiment.action in ('inference', 'replay') and protocol != AUTHOR_DRAW_PROTOCOL:
         raise ValueError('Inference protocol requires a separately reviewed implementation')
 
 

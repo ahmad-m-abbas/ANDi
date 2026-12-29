@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import csv
 from datetime import datetime, timezone
 import fcntl
@@ -6,9 +7,11 @@ import json
 import os
 from pathlib import Path
 import platform
+import resource
 import subprocess
 import sys
 import tempfile
+from time import perf_counter
 from uuid import uuid4
 
 from omegaconf import OmegaConf
@@ -90,6 +93,8 @@ def logical_configuration(config):
     values = OmegaConf.to_container(config, resolve=True, throw_on_missing=True)
     run = values.pop('run')
     values.pop('paths')
+    # Defaults used to compose the resolved experiment fields are not run identity.
+    values.pop('author_replay', None)
     identity = {k: v for k, v in run.items() if k not in ('attempt_id', 'evaluation_id', 'source_file')}
     evaluation = values.pop('evaluation')
     for key in ('output', 'output_mf'):
@@ -115,11 +120,12 @@ def export_configuration(directory, config, overrides):
 
 def attempt_metadata(config, root, source, allocation, command):
     run = config.run
+    local_group = identifier(config.experiment.get('local_record_group', run.experiment))
     return dict(experiment=run.experiment, run_id=run.run_id, attempt_id=run.attempt_id,
                 evaluation_id='', source_revision=source['revision'],
                 checkpoint_role=run.checkpoint_role, protocol=run.draw_protocol,
                 bender_path=str(root) if str(root).startswith('/home/') else '',
-                local_path=str(Path(run.local_root) / run.experiment / run.run_id),
+                local_path=str(Path(run.local_root) / local_group / run.run_id),
                 versions=software_versions(), command=list(sys.argv if command is None else command),
                 **(allocation or {'slurm_id': None, 'dependency': None}))
 
@@ -140,6 +146,14 @@ def prepare_run(config, overrides, source=None, patch='', allocation=None, comma
     return attempt
 
 
+def prepare_experiment_attempt(config, overrides, allocation):
+    source, patch = resolve_source(config, None, '')
+    if source['dirty'] or patch:
+        raise ValueError('Deploy a reviewed clean revision')
+    command = [sys.executable, '-u', '-m', f'experiments.{config.run.experiment}', *sys.argv[1:]]
+    return prepare_run(config, overrides, source=source, allocation=allocation, command=command)
+
+
 def record_event(directory, status, **details):
     directory = Path(directory)
     if status not in ('prepared', 'running', 'completed', 'failed', 'interrupted', 'unknown'):
@@ -150,6 +164,25 @@ def record_event(directory, status, **details):
     record = dict(record_id=uuid4().hex, status=status, timestamp=utc_now(), **details)
     immutable_json(directory / 'events' / (record['record_id'] + '.json'), record)
     return record
+
+
+@contextmanager
+def attempt_execution(attempt):
+    started = perf_counter()
+    record_event(attempt, 'running')
+    status, exit_code, outcome = 'failed', 1, {}
+    try:
+        yield outcome
+        status, exit_code = 'completed', 0
+    except KeyboardInterrupt:
+        status, exit_code = 'interrupted', 130
+        raise
+    except Exception as error:
+        outcome['error'] = {'type': type(error).__name__, 'message': str(error)}
+        raise
+    finally:
+        record_event(attempt, status, seconds=perf_counter() - started, exit_code=exit_code,
+                     memory={'max_rss_kib': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}, **outcome)
 
 
 def prepare_evaluation(attempt, evaluation_id, config):
@@ -166,6 +199,20 @@ def prepare_evaluation(attempt, evaluation_id, config):
     immutable_text(path / 'config.yaml', OmegaConf.to_yaml(config, resolve=True))
     record_event(path, 'prepared')
     return path
+
+
+@contextmanager
+def evaluation_execution(attempt, config):
+    evaluation = prepare_evaluation(attempt, config.run.evaluation_id, config)
+    record_event(evaluation, 'running')
+    try:
+        yield evaluation
+    except KeyboardInterrupt:
+        record_event(evaluation, 'interrupted')
+        raise
+    except Exception:
+        record_event(evaluation, 'failed')
+        raise
 
 
 def complete_evaluation(path, metrics, patient_file, cohort_counts):
