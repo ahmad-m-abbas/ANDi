@@ -1,0 +1,20 @@
+dataset_path: /home/s92aabba/ANDi/data/BraTS21
+model: /home/s92aabba/ANDi/pyramid/232_ema_ckpt.pt
+split_csvs:
+  val: splits/BraTS21/scans_val.csv
+  test: splits/BraTS21/scans_test.csv
+start: 75
+stop: 200
+budgets: [10, 25, 50, 75]
+random_subset_seeds: [73, 74, 75]
+edge_subsets: true
+calibration_subjects: 8
+timing_subjects: 8
+
+# Validation-only pilot; windows use exclusive upper endpoints.
+range_windows:
+  early: [1, 126]
+  original: [75, 200]
+  later: [200, 325]
+range_pilot_subjects: 2
+range_reference_maps: /home/s92aabba/andi-runs/02-e1/e1-modular-2b88dc6-v3/validation

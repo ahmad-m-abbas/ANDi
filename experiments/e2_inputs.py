@@ -122,10 +122,20 @@ def load_calibration(config):
     identity = calibration_identity(config)
     if any(record.get(key) != value for key, value in identity.items()):
         raise ValueError('Frozen calibration uses a different cohort, score scale or protocol')
-    thresholds = np.asarray(record['thresholds'], dtype=np.float32)
     grid = threshold_grid(config)
-    if record.get('threshold_grid') != grid.tolist():
-        raise ValueError('Frozen calibration grid differs')
-    if thresholds.shape != (len(identity['kernels']), len(RULES)) or not np.isin(thresholds, grid).all():
-        raise ValueError('Frozen thresholds differ from the calibration grid')
+    expected_shape = (len(identity['kernels']), len(RULES))
+    fits = {'': record}
+    if config.experiment.fit_by_recipe:
+        recipes = record.get('technique_fits', {})
+        if set(recipes) != set(identity['recipes']):
+            raise ValueError('Frozen calibration must cover all configured recipes')
+        fits = {'pooled': record, **{name: recipes[name] for name in identity['recipes']}}
+    thresholds = {}
+    for name, fit in fits.items():
+        if fit.get('threshold_grid') != grid.tolist():
+            raise ValueError(f'Frozen calibration grid differs for {name or "pooled"}')
+        values = np.asarray(fit['thresholds'])
+        if values.shape != expected_shape or not np.isin(values, grid.astype(np.float64)).all():
+            raise ValueError(f'Frozen thresholds differ from the calibration grid for {name or "pooled"}')
+        thresholds[name] = values.astype(np.float32)
     return record, thresholds
