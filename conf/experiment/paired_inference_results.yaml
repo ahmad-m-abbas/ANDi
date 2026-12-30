@@ -1,0 +1,5 @@
+action: compare
+local_record_group: 11-paired-inference-results
+preflight: false
+replays: ???
+e1_component_summary: ???
