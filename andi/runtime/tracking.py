@@ -3,7 +3,7 @@ import time
 
 
 class Tracking:
-    def __init__(self, mode, run_id, directory, config, hourly_rate=0.0):
+    def __init__(self, mode, run_id, directory, config, hourly_rate=0.0, project="andi-bender-reproduction"):
         self.start = time.perf_counter()
         self.hourly_rate = hourly_rate
         self.run = None
@@ -12,7 +12,7 @@ class Tracking:
             os.environ.setdefault("WANDB_BASE_URL", "https://api.forge.coreweave.com")
             os.environ["WANDB_DISABLE_CODE"] = "true"
             self.run = wandb.init(
-                entity="ahmad-abbas176", project="andi-bender-reproduction",
+                entity="ahmad-abbas176", project=project,
                 id=run_id, name=run_id, resume="never", mode=mode,
                 dir=str(directory), config=config, settings=wandb.Settings(save_code=False),
             )

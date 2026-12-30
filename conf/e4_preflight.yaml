@@ -11,7 +11,7 @@ experiment:
     id: fresh-preflight
   preflight:
     train_subjects: 4
-    tail_batch: 70
+    tail_batch: 6
     training_seed: 2026
     order_seed: 2027
     augmentation_seed: 2028
@@ -22,4 +22,5 @@ experiment:
       augmentation: {variant: augmentation, augmentation_magnitude: 0.15, consistency_lambda: 0.0}
       consistency: {variant: consistency, augmentation_magnitude: 0.15, consistency_lambda: 0.03}
 training:
+  batch_size: 64
   dataset_path: ${data.path}

@@ -17,7 +17,7 @@ source /home/s92aabba/venvs/andi-a100/bin/activate
 site=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
 test -d "$dependencies"
 export PYTHONPATH="$dependencies:$site${PYTHONPATH:+:$PYTHONPATH}"
-export OMP_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg WANDB_MODE=disabled
+export OMP_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg WANDB_MODE=online
 cd "$runtime"
 exec python -u -m experiments.e4_preflight "$@"
 BENDER

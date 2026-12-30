@@ -1,9 +1,11 @@
 import sys
 from pathlib import Path
+from time import sleep
 
 from andi.runtime.configuration import validate, validate_inputs
 from andi.runtime.entrypoint import experiment_main, freeze_subject_roles
-from andi.runtime.records import attempt_execution, prepare_run, resolve_source
+from andi.runtime.records import attempt_execution, immutable_json, prepare_run, record_event, resolve_source
+from andi.runtime.tracking import Tracking
 
 
 def run(config, overrides, allocation):
@@ -26,7 +28,50 @@ def run(config, overrides, allocation):
     attempt = prepare_run(config, overrides, source=source, allocation=allocation, command=command)
     with attempt_execution(attempt) as outcome:
         validate_inputs(config, check_inputs=True)
-        outcome['metrics'] = probe(config, Path(attempt))
+        outcome['metrics'] = tracked_probe(config, Path(attempt), probe)
+
+
+def tracked_probe(config, attempt, probe):
+    settings = config.experiment.preflight
+    run_id = f'{config.run.run_id}-{config.run.attempt_id}'
+    tracking = Tracking('online', run_id, attempt,
+                        {'batch_size': config.training.batch_size, 'tail_batch': settings.tail_batch,
+                         'epochs': config.training.epochs, 'training_seed': settings.training_seed},
+                        project='andi-e4')
+    success = False
+    try:
+        run = tracking.run
+        if run is None or run.settings.mode != 'online':
+            raise RuntimeError('W&B preflight requires an online run')
+        path = f'{run.entity}/{run.project}/{run.id}'
+        record = {'run': path, 'url': run.url}
+        immutable_json(attempt / 'wandb-run.json', record)
+        record_event(attempt, 'running', wandb=record)
+        print(f'W&B run: {run.url}', flush=True)
+        tracking.log({'preflight_started': 1}, step=0)
+        metrics = probe(config, attempt, tracking)
+        tracking.log({'preflight_verified_arms': len(metrics)}, step=len(metrics) + 1)
+        success = True
+    finally:
+        tracking.finish(success)
+    verify_wandb(path, len(metrics))
+    immutable_json(attempt / 'wandb-verification.json', record | {'verified_arms': len(metrics)})
+    return metrics | {'wandb_verified': True}
+
+
+def verify_wandb(path, expected):
+    import wandb
+
+    for retry in range(5):
+        try:
+            if wandb.Api(timeout=15).run(path).summary.get('preflight_verified_arms') == expected:
+                return
+        except wandb.errors.CommError:
+            if retry == 4:
+                raise
+        if retry < 4:
+            sleep(3)
+    raise RuntimeError('W&B did not return the uploaded preflight summary')
 
 
 main = experiment_main('e4_preflight', run)

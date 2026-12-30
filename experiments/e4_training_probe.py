@@ -106,7 +106,7 @@ def make_trainer(config, initial, diffusion, conf, steps, arm):
     return ReferenceUpdate(model, diffusion, conf, steps, objective, config.experiment.preflight.augmentation_seed)
 
 
-def probe(config, attempt):
+def probe(config, attempt, tracking):
     settings = config.experiment.preflight
     env = single_cuda_environment(include_capability=True)
     if not torch.__version__.startswith('2.1.2') or torch.version.cuda != '12.1' or 'A100' not in env['device']:
@@ -146,6 +146,10 @@ def probe(config, attempt):
             common = (first_draw, tail_draw)
         torch.testing.assert_close((first_draw, tail_draw), common, rtol=0, atol=0)
         metrics[name] = dict(full=first, tail=tail, peak_cuda_bytes=torch.cuda.max_memory_allocated())
+        scalars = {f'{name}/{batch_name}/{key}': value
+                   for batch_name, summary in (('full', first), ('tail', tail)) for key, value in summary.items()}
+        scalars[f'{name}/peak_cuda_bytes'] = metrics[name]['peak_cuda_bytes']
+        tracking.log(scalars, step=len(metrics))
         record_event(attempt, 'running', progress={'verified_arms': list(metrics)}, recovery_checkpoint=str(path))
         del trainer
         torch.cuda.empty_cache()
