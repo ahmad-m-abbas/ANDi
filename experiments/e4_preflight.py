@@ -9,7 +9,7 @@ from andi.runtime.tracking import Tracking
 
 
 def run(config, overrides, allocation):
-    from experiments.e2_inputs import author_split
+    from andi.evaluation.author import author_split
     from experiments.e4_training_probe import probe
 
     if (config.run.experiment != 'e4' or config.experiment.action != 'training' or
