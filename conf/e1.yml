@@ -10,3 +10,5 @@ random_subset_seeds: [73, 74, 75]
 edge_subsets: true
 calibration_subjects: 8
 timing_subjects: 8
+timing_warmups: 1
+timing_repetitions: 3
