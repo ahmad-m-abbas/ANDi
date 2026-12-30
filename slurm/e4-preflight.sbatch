@@ -17,7 +17,9 @@ source /home/s92aabba/venvs/andi-a100/bin/activate
 site=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
 test -d "$dependencies"
 export PYTHONPATH="$dependencies:$site${PYTHONPATH:+:$PYTHONPATH}"
-export OMP_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg WANDB_MODE=online
+export OMP_NUM_THREADS=4 PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg
+export WANDB_MODE=online WANDB_BASE_URL=https://api.forge.coreweave.com WANDB_CONSOLE=off
+export WANDB_DISABLE_GIT=true WANDB_X_DISABLE_STATS=true
 cd "$runtime"
 exec python -u -m experiments.e4_preflight "$@"
 BENDER
