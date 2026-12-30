@@ -1,0 +1,5 @@
+_target_: andi.objectives.e4.appearance_loss
+_partial_: true
+variant: baseline
+augmentation_magnitude: 0.0
+consistency_lambda: 0.0

@@ -1,0 +1,14 @@
+defaults:
+  - e4_preflight
+  - _self_
+run:
+  checkpoint_role: fresh-training
+  draw_protocol: matched-pyramidal-batch64
+  selection_rule: final EMA at pass 233
+experiment:
+  arm: ???
+  segment_seconds: 77400
+  checkpoint_every: 1000
+  log_every: 100
+  preflight:
+    full_loader: true

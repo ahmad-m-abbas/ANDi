@@ -17,7 +17,9 @@ from uuid import uuid4
 from omegaconf import OmegaConf
 
 from andi.runtime.artifacts import read_json
-from andi.runtime.configuration import SOURCE, absolute_path, identifier, validate_evaluation_outputs
+from andi.runtime.configuration import (
+    SOURCE, absolute_path, identifier, validate_evaluation_outputs, validate_inputs,
+)
 
 INDEX_FIELDS = ('record_id', 'experiment', 'run_id', 'attempt_id', 'evaluation_id',
                 'source_revision', 'checkpoint_role', 'protocol', 'slurm_id', 'dependency',
@@ -183,6 +185,13 @@ def attempt_execution(attempt):
     finally:
         record_event(attempt, status, seconds=perf_counter() - started, exit_code=exit_code,
                      memory={'max_rss_kib': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}, **outcome)
+
+
+@contextmanager
+def validated_attempt(config, attempt):
+    with attempt_execution(attempt) as outcome:
+        validate_inputs(config, check_inputs=True)
+        yield outcome
 
 
 def prepare_evaluation(attempt, evaluation_id, config):

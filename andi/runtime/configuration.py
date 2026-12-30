@@ -231,19 +231,25 @@ def validate_evaluation_outputs(config, fresh=False):
         raise FileExistsError('Evaluation CSV output already exists')
 
 
-def validate_protocol(config):
+def validate_protocol(config, archive_protocol=None):
     if config.run.seed != config.evaluation.seed:
         raise ValueError('Run and evaluator seeds differ')
     protocol = config.run.draw_protocol
     if protocol == AUTHOR_DRAW_PROTOCOL and config.evaluation.size_splits != 155:
         raise ValueError('Author-global protocol requires the original 155-slice layout')
+    if config.experiment.action == 'replay' and archive_protocol is not None:
+        archive_name, slice_count = archive_protocol
+        if protocol == archive_name:
+            if config.evaluation.size_splits != slice_count:
+                raise ValueError(f'{archive_name} requires a {slice_count}-slice layout')
+            return
     if config.experiment.action in ('inference', 'replay') and protocol != AUTHOR_DRAW_PROTOCOL:
         raise ValueError('Inference protocol requires a separately reviewed implementation')
 
 
-def validate_evaluation(config):
+def validate_evaluation(config, archive_protocol=None):
     validate_evaluation_outputs(config)
-    validate_protocol(config)
+    validate_protocol(config, archive_protocol)
     if not 0 <= config.evaluation.start < config.evaluation.stop <= config.evaluation.noise_steps:
         raise ValueError('Invalid evaluation timestep range')
     if config.evaluation.thr_step <= 0 or config.evaluation.thr_start >= config.evaluation.thr_end:
@@ -285,7 +291,7 @@ def validate_lightning(config):
         raise ValueError('Recovery interval must be a positive number of updates')
 
 
-def validate(config, check_inputs=True, action=None):
+def validate(config, check_inputs=True, action=None, *, archive_protocol=None):
     config = OmegaConf.merge(OmegaConf.structured(Configuration), config)
     if action is not None:
         config.experiment.action = action
@@ -295,7 +301,7 @@ def validate(config, check_inputs=True, action=None):
     validate_output_paths(config)
     validate_subjects(config)
     validate_inputs(config, check_inputs)
-    validate_evaluation(config)
+    validate_evaluation(config, archive_protocol)
     validate_training(config)
     validate_backend(config)
     return config

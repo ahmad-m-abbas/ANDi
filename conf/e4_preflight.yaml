@@ -1,0 +1,27 @@
+defaults:
+  - e4
+  - _self_
+run:
+  checkpoint_role: preflight-recovery
+  draw_protocol: shared-pyramidal-training-preflight
+  selection_rule: two-update recovery diagnostic
+experiment:
+  action: training
+  checkpoint:
+    id: fresh-preflight
+  preflight:
+    train_subjects: 4
+    full_loader: false
+    tail_batch: 6
+    training_seed: 2026
+    order_seed: 2027
+    augmentation_seed: 2028
+    expected_training_slices: 69190
+    replay_atol: 2.0e-6
+    arms:
+      baseline: {variant: baseline, augmentation_magnitude: 0.0, consistency_lambda: 0.0}
+      augmentation: {variant: augmentation, augmentation_magnitude: 0.15, consistency_lambda: 0.0}
+      consistency: {variant: consistency, augmentation_magnitude: 0.15, consistency_lambda: 0.03}
+training:
+  batch_size: 64
+  dataset_path: ${data.path}
