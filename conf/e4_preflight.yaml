@@ -11,6 +11,7 @@ experiment:
     id: fresh-preflight
   preflight:
     train_subjects: 4
+    full_loader: false
     tail_batch: 6
     training_seed: 2026
     order_seed: 2027

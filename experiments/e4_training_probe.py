@@ -2,6 +2,8 @@ import copy
 import csv
 import getpass
 from pathlib import Path
+from shutil import disk_usage
+from time import perf_counter
 import random
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -10,6 +12,7 @@ from hydra.utils import instantiate
 import numpy as np
 from omegaconf import OmegaConf
 import torch
+from torch.utils.data import DataLoader, Subset
 from torchvision import transforms
 
 from andi.data.loading import LMDBDataset
@@ -21,6 +24,9 @@ from split_healthy import split_and_save
 
 
 def author_batches(config, settings, attempt, scratch):
+    started = perf_counter()
+    if settings.full_loader and disk_usage(scratch).free < 32 * 1024**3:
+        raise ValueError('Full-loader pilot needs at least 32 GiB of node-local free storage')
     ordered = list(config.run.subjects.train)
     for subject in ordered:
         (scratch / subject).symlink_to(Path(config.data.path) / subject, target_is_directory=True)
@@ -30,19 +36,32 @@ def author_batches(config, settings, attempt, scratch):
         writer.writerow(['BraTS21ID'])
         writer.writerows((subject,) for subject in ordered)
     split_and_save(SimpleNamespace(data_set=str(scratch), input_file=str(split), output_file=str(slices),
-                                  resolution=config.training.size))
+                                  resolution=config.training.size,
+                                  minimum_map_size=64 * 1024**3 if settings.full_loader else 0))
     dataset = LMDBDataset(str(scratch / 'healthy_slices'), transforms.Compose([]))
     batch, tail = config.training.batch_size, settings.tail_batch
     if len(dataset) < batch + tail:
         raise ValueError(f'Preflight needs {batch + tail} eligible slices, found {len(dataset)}')
-    order = torch.randperm(len(dataset), generator=torch.Generator().manual_seed(settings.order_seed))[:batch + tail]
+    order = torch.randperm(len(dataset), generator=torch.Generator().manual_seed(settings.order_seed))
+    if settings.full_loader:
+        if len(dataset) != settings.expected_training_slices or len(dataset) % batch != tail:
+            raise ValueError(f'Full-loader count or tail differs from the planned schedule: {len(dataset)} slices')
+        order = order[-(batch + tail):]
+    else:
+        order = order[:batch + tail]
     with slices.open(newline='') as stream:
         manifest = list(csv.DictReader(stream))
-    images = torch.stack([dataset[int(row)] for row in order])
+    if settings.full_loader:
+        loader = DataLoader(Subset(dataset, order.tolist()), batch_size=batch, num_workers=config.training.workers)
+        full, final = loader
+        images = torch.cat((full, final))
+    else:
+        images = torch.stack([dataset[int(row)] for row in order])
     if not torch.isfinite(images).all() or len(manifest) != len(dataset):
         raise ValueError('Preflight slice preparation produced invalid data')
     immutable_json(attempt / 'slices.json', {'eligible': len(dataset), 'order': order.tolist(),
-                                            'selected': [manifest[row] for row in order.tolist()]})
+                                            'selected': [manifest[row] for row in order.tolist()],
+                                            'seconds': perf_counter() - started, 'full_loader': settings.full_loader})
     return images, order
 
 

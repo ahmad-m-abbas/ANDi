@@ -19,10 +19,13 @@ def run(config, overrides, allocation):
             config.trainer.backend != 'reference' or config.training.train_continue):
         raise ValueError('Preflight requires fresh E4 reference training')
     count = config.experiment.preflight.train_subjects
-    if type(count) is not int or not 1 <= count <= 4:
-        raise ValueError('Preflight is limited to the first four training subjects')
+    full_loader = config.experiment.preflight.full_loader
+    if type(full_loader) is not bool or type(count) is not int or not 1 <= count <= 4:
+        raise ValueError('Use the full-loader pilot or at most four preflight subjects')
+    if config.training.batch_size != 64:
+        raise ValueError('E4 requires the approved training batch size of 64')
     roles = author_split(config.data.train_split, 'scans_train.csv', 938)
-    freeze_subject_roles(config, {'train': roles[:count]})
+    freeze_subject_roles(config, {'train': roles if full_loader else roles[:count]})
     config = validate(config, check_inputs=False)
     source, patch = resolve_source(config, None, '')
     if source['dirty'] or patch:
