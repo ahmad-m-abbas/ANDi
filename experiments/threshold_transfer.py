@@ -30,7 +30,10 @@ def replay(root, calibration, destination, allocation):
     fits = frozen_fits(calibration)
     protocol = read_json(root / 'protocol.json')
     conf = protocol['config'].copy()
-    subjects = subject_ids({'split_csvs': {'test': ROOT / 'splits/BraTS21/scans_test.csv'}}, 'test')
+    split = protocol.get('split', 'test')
+    if split not in ('val', 'test'):
+        raise ValueError('Unsupported transfer split')
+    subjects = subject_ids({'split_csvs': {split: ROOT / f'splits/BraTS21/scans_{split}.csv'}}, split)
     schedule = read_json(root / 'completed.json')['schedule']
     configs = {schedule: SCHEDULES[schedule]}
     design = read_json(root / 'maps/design.json')

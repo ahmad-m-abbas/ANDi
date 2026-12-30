@@ -25,7 +25,18 @@ def external_output(path):
 
 
 def checkpoint_identity(args):
-    if digest(args.checkpoint) != RELEASE:
+    actual = digest(args.checkpoint)
+    if args.ema_record:
+        record = read_json(args.ema_record)
+        arms = {'e4': ('baseline', 'augmentation-only', 'consistency'),
+                'e5': ('mse', 'nll', 'hybrid'),
+                'e6': ('baseline', 'feature', 'sensitivity', 'combined')}
+        if (record.get('stage') not in arms or record.get('arm') not in arms[record['stage']]
+                or record.get('role') not in ('selected-ema', 'endpoint-ema')
+                or record.get('sha256') != actual or not record.get('id') or actual == RELEASE):
+            raise ValueError('Invalid stage, arm, EMA role or checkpoint digest')
+        return record
+    if actual != RELEASE:
         raise ValueError('Released EMA digest differs')
     return dict(id='released-ema-232', sha256=RELEASE, role='released')
 
@@ -36,27 +47,41 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--data', type=Path, required=True)
     parser.add_argument('--checkpoint', type=Path, required=True)
+    parser.add_argument('--split', choices=['val', 'test'], default='test')
+    parser.add_argument('--ema-record', type=Path, help='JSON with id, stage, arm, role and sha256')
+    parser.add_argument('--validation-results', type=Path, nargs=3, metavar=('CANDIDATE', 'CONTROL', 'RELEASED'),
+                        help='Dense validation results.json for conditional test transfer')
     args = parser.parse_args()
     allocation = require_allocation()
     backend = single_cuda_environment()
     identity = checkpoint_identity(args)
+    evidence = []
+    if args.ema_record and args.split == 'test':
+        from experiments.checkpoint_transfer import eligible
+        if not args.validation_results:
+            raise ValueError('Supply the three validation replay results before test transfer')
+        evidence = eligible(args, identity)
     from experiments.e1_pipeline import load_config, prepare_inference, verify_author_protocol
     from experiments.e1_inference import infer, subject_ids
 
     args.config = ROOT / 'conf/e1.yml'
     conf = load_config(args)
     verify_author_protocol(conf)
-    conf['path_to_csv'] = conf['split_csvs']['test']
-    subjects = subject_ids(conf, 'test')
+    conf['path_to_csv'] = conf['split_csvs'][args.split]
+    subjects = subject_ids(conf, args.split)
     configs = {args.schedule: SCHEDULES[args.schedule]}
     output = external_output(args.output)
     source = subprocess.check_output(['git', '-C', ROOT, 'rev-parse', 'HEAD'], text=True).strip()
     protocol = dict(config=conf, source=source, allocation=allocation, backend=backend,
-                    checkpoint=identity, subjects=subjects, schedules=configs, seed=73,
+                    split=args.split, selection=evidence, checkpoint=identity, subjects=subjects, schedules=configs, seed=73,
                     draw_protocol='author-global-155-slices')
     write_json(output / 'protocol.json', protocol)
-    model, diffusion = prepare_inference(conf, output)
-    infer(conf, model, diffusion, output / 'maps', 'test', subjects, configs, sparse=True)
+    if args.ema_record:
+        from experiments.checkpoint_transfer import load_ema
+        model, diffusion = load_ema(conf, identity)
+    else:
+        model, diffusion = prepare_inference(conf, output)
+    infer(conf, model, diffusion, output / 'maps', args.split, subjects, configs, sparse=True)
     write_json(output / 'completed.json', dict(subjects=len(subjects), schedule=args.schedule))
 
 
