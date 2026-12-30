@@ -1,5 +1,6 @@
 action: inference
 preflight: false
+fit_by_recipe: false
 holdout_seed: 73
 checkpoint_id: ${author_replay.checkpoint_id}
 kernels: ${author_replay.kernels}

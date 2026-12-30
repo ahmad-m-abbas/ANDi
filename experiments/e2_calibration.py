@@ -67,6 +67,16 @@ def fit(calibration, validation, grid):
                 validation_mean_dice=np.take_along_axis(heldout, best[..., None], axis=-1)[..., 0].tolist())
 
 
+def fit_results(calibration, validation, grid, recipes=()):
+    result = fit(calibration, validation, grid)
+    if recipes:
+        result['technique_fits'] = {
+            recipe: fit(calibration[:, index:index + 1], validation, grid)
+            for index, recipe in enumerate(recipes)
+        }
+    return result
+
+
 def subject_curves(config, volume, label, directory, subject, score, grid, structure):
     healthy = ~label.numpy().any(axis=(0, 1))
     volume = volume.masked_fill(torch.from_numpy(~healthy), 0)
@@ -81,7 +91,7 @@ def subject_curves(config, volume, label, directory, subject, score, grid, struc
         torch.cuda.set_rng_state(noise)
         scores = score(changed)
         torch.testing.assert_close(torch.cuda.get_rng_state(), next_noise, rtol=0, atol=0)
-        unchanged = ~(changed != volume).any(dim=(0, 1, 2)).numpy()
+        unchanged = ~(changed != volume).flatten(0, 2).any(dim=0).numpy()
         np.testing.assert_allclose(scores[..., unchanged], clean[..., unchanged], rtol=1e-5, atol=1e-10)
         values = curves(scores, truth, valid, grid, config.experiment.kernels, structure)
         rows.append(dict(recipe=recipe, original_voxels=original_count, eligible_voxels=int(truth.sum()),
@@ -131,16 +141,30 @@ def calibrate(config, attempt):
     grid = threshold_grid(config)
     collect(config, attempt, directory, grid)
 
-    def read_cases(ids):
-        return [[row['curves'] for row in read_json(root / 'calibration-cases' / f'{subject}.json')]
-                for subject in ids]
-
-    result = fit(read_cases(roles.calibration), read_cases(roles.validation), grid)
-    path = root / 'calibration.json'
     identity = calibration_identity(config)
+    recipes = identity['recipes']
+
+    def read_cases(ids):
+        data = []
+        for subject in ids:
+            rows = read_json(root / 'calibration-cases' / f'{subject}.json')
+            if [row['recipe'] for row in rows] != recipes:
+                raise ValueError(f'Unexpected recipe order or coverage: {subject}')
+            data.append([row['curves'] for row in rows])
+        values = np.asarray(data)
+        shape = (len(ids), len(recipes), len(identity['kernels']), len(identity['rules']), len(grid))
+        if values.shape != shape or not np.isfinite(values).all():
+            raise ValueError('Invalid synthetic calibration curves')
+        return values
+
+    recipe_fits = recipes if config.experiment.fit_by_recipe else ()
+    result = fit_results(read_cases(roles.calibration), read_cases(roles.validation), grid, recipe_fits)
+    path = root / 'calibration.json'
     immutable_json(path, identity | result | {'run_id': config.run.run_id})
-    metrics = {f'mf{kernel}/{rule}/synthetic_validation_dice': value
-               for kernel, values in zip(identity['kernels'], result['validation_mean_dice'])
+    fits = {'': result, **{f'{name}/': fit for name, fit in result.get('technique_fits', {}).items()}}
+    metrics = {f'{prefix}mf{kernel}/{rule}/synthetic_validation_dice': value
+               for prefix, fit_result in fits.items()
+               for kernel, values in zip(identity['kernels'], fit_result['validation_mean_dice'])
                for rule, value in zip(identity['rules'], values)}
     progress = dict(calibration_subjects=len(roles.calibration), validation_subjects=len(roles.validation),
                     test_subjects=0)

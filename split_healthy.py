@@ -47,6 +47,7 @@ def split_and_save(args):
             )
             * 2
         )
+    map_size = max(map_size, getattr(args, "minimum_map_size", 0))
     env = lmdb.open(str(f"{args.data_set}/healthy_slices"), map_size=map_size)
     with env.begin(write=True) as txn:
         num = 0
