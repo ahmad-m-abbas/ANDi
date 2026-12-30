@@ -1,0 +1,12 @@
+defaults:
+  - e4
+  - _self_
+run:
+  checkpoint_role: final-ema
+  selection_rule: fixed final EMA after 233 passes
+experiment:
+  action: inference
+  arm: ???
+  checkpoint:
+    id: ${experiment.arm}-final-ema
+    path: ${run.output_root}/e4/${experiment.arm}/final-ema.pt
