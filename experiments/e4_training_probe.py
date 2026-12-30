@@ -149,7 +149,7 @@ def probe(config, attempt, tracking):
         scalars = {f'{name}/{batch_name}/{key}': value
                    for batch_name, summary in (('full', first), ('tail', tail)) for key, value in summary.items()}
         scalars[f'{name}/peak_cuda_bytes'] = metrics[name]['peak_cuda_bytes']
-        tracking.log(scalars, step=len(metrics))
+        tracking.log(scalars, step=len(metrics), commit=True)
         record_event(attempt, 'running', progress={'verified_arms': list(metrics)}, recovery_checkpoint=str(path))
         del trainer
         torch.cuda.empty_cache()

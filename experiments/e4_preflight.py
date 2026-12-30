@@ -48,9 +48,11 @@ def tracked_probe(config, attempt, probe):
         immutable_json(attempt / 'wandb-run.json', record)
         record_event(attempt, 'running', wandb=record)
         print(f'W&B run: {run.url}', flush=True)
-        tracking.log({'preflight_started': 1}, step=0)
+        tracking.log({'preflight_started': 1}, step=0, commit=True)
         metrics = probe(config, attempt, tracking)
-        tracking.log({'preflight_verified_arms': len(metrics)}, step=len(metrics) + 1)
+        marker = {'preflight_verified_arms': len(metrics)}
+        tracking.log(marker, step=len(metrics) + 1, commit=True)
+        run.summary.update(marker)
         success = True
     finally:
         tracking.finish(success)
@@ -64,14 +66,18 @@ def verify_wandb(path, expected):
 
     for retry in range(5):
         try:
-            if wandb.Api(timeout=15).run(path).summary.get('preflight_verified_arms') == expected:
+            run = wandb.Api(timeout=15).run(path)
+            if run.summary.get('preflight_verified_arms') == expected:
+                return
+            if retry == 4 and any(row.get('preflight_verified_arms') == expected
+                                  for row in run.scan_history(keys=['preflight_verified_arms'])):
                 return
         except wandb.errors.CommError:
             if retry == 4:
                 raise
         if retry < 4:
             sleep(3)
-    raise RuntimeError('W&B did not return the uploaded preflight summary')
+    raise RuntimeError('W&B did not return the uploaded preflight completion metric')
 
 
 main = experiment_main('e4_preflight', run)

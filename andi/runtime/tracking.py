@@ -17,14 +17,14 @@ class Tracking:
                 dir=str(directory), config=config, settings=wandb.Settings(save_code=False),
             )
 
-    def log(self, metrics, step=None):
+    def log(self, metrics, step=None, commit=None):
         elapsed = time.perf_counter() - self.start
         values = dict(metrics, elapsed_seconds=elapsed, tracked_gpu_hours=elapsed / 3600,
                       cost_is_priced=self.hourly_rate > 0)
         if self.hourly_rate > 0:
             values["estimated_cost"] = elapsed / 3600 * self.hourly_rate
         if self.run:
-            self.run.log(values, step=step)
+            self.run.log(values, step=step, commit=commit)
         return values
 
     def finish(self, success):
