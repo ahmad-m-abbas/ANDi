@@ -1,3 +1,6 @@
+import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 from time import sleep
@@ -62,22 +65,26 @@ def tracked_probe(config, attempt, probe):
 
 
 def verify_wandb(path, expected):
-    import wandb
-
-    for retry in range(5):
-        try:
-            run = wandb.Api(timeout=15).run(path)
-            if run.summary.get('preflight_verified_arms') == expected:
+    entity, project, name = path.split('/')
+    query = ('query Run($entity: String!, $project: String!, $name: String!) {'
+             ' project(name: $project, entityName: $entity) { run(name: $name) { summaryMetrics } } }')
+    payload = json.dumps({'query': query, 'variables': {'entity': entity, 'project': project, 'name': name}})
+    endpoint = os.environ['WANDB_BASE_URL'].rstrip('/') + '/graphql'
+    command = ['curl', '--fail', '--silent', '--show-error', '--max-time', '15', '--netrc-optional',
+               '--header', 'Content-Type: application/json', '--data-binary', '@-', endpoint]
+    for retry in range(10):
+        response = subprocess.run(command, input=payload, text=True, capture_output=True)
+        if response.returncode == 0:
+            data = json.loads(response.stdout).get('data') or {}
+            run = ((data.get('project') or {}).get('run') or {})
+            summary = run.get('summaryMetrics') or {}
+            if isinstance(summary, str):
+                summary = json.loads(summary)
+            if summary.get('preflight_verified_arms') == expected:
                 return
-            if retry == 4 and any(row.get('preflight_verified_arms') == expected
-                                  for row in run.scan_history(keys=['preflight_verified_arms'])):
-                return
-        except wandb.errors.CommError:
-            if retry == 4:
-                raise
-        if retry < 4:
-            sleep(3)
-    raise RuntimeError('W&B did not return the uploaded preflight completion metric')
+        if retry < 9:
+            sleep(5)
+    raise RuntimeError('Forge did not return the uploaded preflight completion metric')
 
 
 main = experiment_main('e4_preflight', run)

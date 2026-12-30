@@ -8,6 +8,8 @@ set -eo pipefail
 runtime=${1:?Pass pinned source path}
 dependencies=${2:?Pass isolated infrastructure dependency directory}
 shift 2
+HOME=$(getent passwd "$(id -u)" | cut -d: -f6)
+export HOME="${HOME:?Missing account home directory}"
 module purge
 unset PYTHONPATH PYTHONHOME
 module unuse /software/easybuild-INTEL_A40/modules/all
