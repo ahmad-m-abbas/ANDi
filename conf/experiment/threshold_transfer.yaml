@@ -1,0 +1,10 @@
+action: replay
+local_record_group: 09-frozen-threshold-transfer
+preflight: false
+inference: ???
+inputs:
+  anomaly_maps: ${experiment.inference}/maps
+  provenance: ${experiment.inference}/protocol.json
+  calibration: /home/s92aabba/andi-runs/e2/calibration-v2-e84bf85/calibration.json
+checkpoint_id: null
+kernels: [5]

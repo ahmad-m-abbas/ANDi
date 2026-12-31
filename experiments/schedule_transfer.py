@@ -1,14 +1,16 @@
-import argparse
-import hashlib
 from pathlib import Path
-import subprocess
+import hashlib
 
-from andi.runtime.allocation import require_allocation, single_cuda_environment
-from andi.runtime.artifacts import read_json, write_json
+from omegaconf import OmegaConf
 
-ROOT = Path(__file__).resolve().parents[1]
+from andi.runtime.allocation import single_cuda_environment
+from andi.runtime.artifacts import read_json
+from andi.runtime.configuration import SOURCE as ROOT, validate, validate_author_settings
+from andi.runtime.entrypoint import experiment_main, freeze_subject_roles
+from andi.runtime.records import immutable_json, prepare_experiment_attempt, validated_attempt
+
 SCHEDULES = read_json(ROOT / 'conf/transfer/schedules.json')
-RELEASE = 'ff76a1fadd74e839fea6d993f0b17b1e830d1a0bf127ef2f2e1e10afd92216bb'
+RELEASE = OmegaConf.load(ROOT / 'conf/e5_archive/released.yaml').checkpoint_digest
 
 
 def digest(path):
@@ -16,73 +18,74 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def external_output(path):
-    path = path.resolve()
-    if path == ROOT or ROOT in path.parents:
-        raise ValueError('Use a new external output directory')
-    path.mkdir(parents=True, exist_ok=False)
-    return path
+def released_identity(config):
+    from andi.evaluation.author import validate_released_checkpoint_id
+
+    validate_released_checkpoint_id(config.author_replay.checkpoint_id)
+    if (digest(Path(config.evaluation.model)) != RELEASE or config.run.checkpoint_role != 'released-ema'
+            or config.run.selection_rule != 'fixed released checkpoint'):
+        raise ValueError('Use the fixed released EMA')
+    return dict(id=config.author_replay.checkpoint_id, sha256=RELEASE, role='released'), []
 
 
-def checkpoint_identity(args):
-    actual = digest(args.checkpoint)
-    if args.ema_record:
-        record = read_json(args.ema_record)
-        arms = {'e4': ('baseline', 'augmentation-only', 'consistency'),
-                'e5': ('mse', 'nll', 'hybrid'),
-                'e6': ('baseline', 'feature', 'sensitivity', 'combined')}
-        if (record.get('stage') not in arms or record.get('arm') not in arms[record['stage']]
-                or record.get('role') not in ('selected-ema', 'endpoint-ema')
-                or record.get('sha256') != actual or not record.get('id') or actual == RELEASE):
-            raise ValueError('Invalid stage, arm, EMA role or checkpoint digest')
-        return record
-    if actual != RELEASE:
-        raise ValueError('Released EMA digest differs')
-    return dict(id='released-ema-232', sha256=RELEASE, role='released')
+def released_model(config, conf, identity, attempt):
+    from experiments.e1_pipeline import prepare_inference
+
+    return prepare_inference(conf, attempt)
 
 
-def main():
-    parser = argparse.ArgumentParser(description='Run one frozen E1 schedule with paired Gaussian draws')
-    parser.add_argument('--schedule', required=True, choices=SCHEDULES)
-    parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--data', type=Path, required=True)
-    parser.add_argument('--checkpoint', type=Path, required=True)
-    parser.add_argument('--split', choices=['val', 'test'], default='test')
-    parser.add_argument('--ema-record', type=Path, help='JSON with id, stage, arm, role and sha256')
-    parser.add_argument('--validation-results', type=Path, nargs=3, metavar=('CANDIDATE', 'CONTROL', 'RELEASED'),
-                        help='Dense validation results.json for conditional test transfer')
-    args = parser.parse_args()
-    allocation = require_allocation()
-    backend = single_cuda_environment()
-    identity = checkpoint_identity(args)
-    evidence = []
-    if args.ema_record and args.split == 'test':
-        from experiments.checkpoint_transfer import eligible
-        if not args.validation_results:
-            raise ValueError('Supply the three validation replay results before test transfer')
-        evidence = eligible(args, identity)
-    from experiments.e1_pipeline import load_config, prepare_inference, verify_author_protocol
-    from experiments.e1_inference import infer, subject_ids
+def run_inference(config, overrides, allocation, *, checkpoint_identity=released_identity, load_model=released_model):
+    from andi.evaluation.author import author_development_test
+    from experiments.e1_inference import infer, preflight
 
-    args.config = ROOT / 'conf/e1.yml'
-    conf = load_config(args)
-    verify_author_protocol(conf)
-    conf['path_to_csv'] = conf['split_csvs'][args.split]
-    subjects = subject_ids(conf, args.split)
-    configs = {args.schedule: SCHEDULES[args.schedule]}
-    output = external_output(args.output)
-    source = subprocess.check_output(['git', '-C', ROOT, 'rev-parse', 'HEAD'], text=True).strip()
-    protocol = dict(config=conf, source=source, allocation=allocation, backend=backend,
-                    split=args.split, selection=evidence, checkpoint=identity, subjects=subjects, schedules=configs, seed=73,
-                    draw_protocol='author-global-155-slices')
-    write_json(output / 'protocol.json', protocol)
-    if args.ema_record:
-        from experiments.checkpoint_transfer import load_ema
-        model, diffusion = load_ema(conf, identity)
-    else:
-        model, diffusion = prepare_inference(conf, output)
-    infer(conf, model, diffusion, output / 'maps', args.split, subjects, configs, sparse=True)
-    write_json(output / 'completed.json', dict(subjects=len(subjects), schedule=args.schedule))
+    exp = config.experiment
+    if exp.action != 'inference' or exp.schedule not in SCHEDULES or exp.split not in ('val', 'test'):
+        raise ValueError('Select inference, a frozen E1 schedule and the val or test split')
+    if type(exp.preflight) is not bool or (exp.preflight and exp.split != 'val'):
+        raise ValueError('Use validation for a bounded preflight')
+    if config.trainer.backend != 'reference':
+        raise ValueError('Transfer requires the deployed reference source')
+    development, test = author_development_test(config)
+    subjects = development if exp.split == 'val' else test
+    if exp.preflight:
+        subjects = subjects[:1]
+    freeze_subject_roles(config, {exp.split: subjects})
+    config = validate(config, check_inputs=False)
+    validate_author_settings(config.evaluation, overrides={'workers': 0})
+    split_paths = dict(val=config.data.validation_split, test=config.data.test_split)
+    if (config.evaluation.dataset_path != config.data.path or config.evaluation.path_to_csv != split_paths[exp.split]
+            or config.evaluation.model != config.data.checkpoint):
+        raise ValueError('Model, split and dataset must agree with the resolved data configuration')
+    attempt = prepare_experiment_attempt(config, overrides, allocation)
+    with validated_attempt(config, attempt) as outcome:
+        backend = single_cuda_environment()
+        identity, evidence = checkpoint_identity(config)
+        conf = OmegaConf.to_container(config.evaluation, resolve=True) | dict(split_csvs=split_paths)
+        schedules = {exp.schedule: SCHEDULES[exp.schedule]}
+        protocol = dict(config=conf, source=read_json(attempt / 'attempt.json')['source_revision'],
+                        run_id=config.run.run_id, attempt_id=config.run.attempt_id, allocation=allocation,
+                        backend=backend, split=exp.split, preflight=exp.preflight, selection=evidence,
+                        checkpoint=identity, subjects=subjects, schedules=schedules, seed=config.run.seed,
+                        draw_protocol=config.run.draw_protocol)
+        immutable_json(attempt / 'protocol.json', protocol)
+        model, diffusion = load_model(config, conf, identity, attempt)
+        if exp.preflight:
+            import torch
+
+            with torch.random.fork_rng(devices=[diffusion.device]):
+                preflight(conf, model, diffusion, attempt)
+        infer(conf, model, diffusion, attempt / 'maps', exp.split, subjects, schedules, sparse=True)
+        immutable_json(attempt / 'completed.json', dict(subjects=len(subjects), schedule=exp.schedule))
+        outcome.update(maps=str(attempt / 'maps'), progress=dict(subjects=len(subjects)))
+
+
+def run(config, overrides, allocation):
+    if config.run.experiment != 'schedule_transfer':
+        raise ValueError('Use the frozen schedule experiment')
+    run_inference(config, overrides, allocation)
+
+
+main = experiment_main('schedule_transfer', run)
 
 
 if __name__ == '__main__':

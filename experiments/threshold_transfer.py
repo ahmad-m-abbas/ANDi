@@ -1,9 +1,14 @@
-import argparse
+import hashlib
 from pathlib import Path
 
-from andi.runtime.allocation import require_allocation
-from andi.runtime.artifacts import read_json, write_json
-from experiments.schedule_transfer import ROOT, SCHEDULES, digest, external_output
+from omegaconf import OmegaConf
+
+from andi.runtime.configuration import validate, validate_author_settings
+from andi.runtime.entrypoint import experiment_main, freeze_subject_roles
+from andi.runtime.records import (complete_evaluation, evaluation_execution, immutable_json,
+                                  prepare_experiment_attempt, validated_attempt)
+from andi.runtime.artifacts import read_json
+from experiments.schedule_transfer import SCHEDULES, digest
 
 CALIBRATION = '420d09dd266aa6cea478b4da775537db7f99330c36ea4f069dd2a3930260e49d'
 
@@ -17,48 +22,51 @@ def frozen_fits(path):
             [('pooled', record), ('hyper', record['technique_fits']['hyper'])]}
 
 
-def replay(root, calibration, destination, allocation):
+def require_completed(directory):
+    if not any(read_json(p)['status'] == 'completed' for p in (directory / 'events').glob('*.json')):
+        raise ValueError(f'Incomplete producer: {directory}')
+
+
+def read_replay_result(directory):
+    require_completed(directory)
+    meta = read_json(directory / 'evaluation.json')
+    result = read_json(directory / 'results.json')
+    if (meta['experiment'] != 'threshold_transfer' or meta['evaluation_id'] != result['evaluation_id']
+            or result['patients_sha256'] != digest(directory / 'patients.csv')):
+        raise ValueError('Replay identity or patient output differs')
+    return result
+
+
+def score(config, root, protocol, subjects, schedule, fits, output):
     import numpy as np
     import torch
-    from omegaconf import OmegaConf
     from andi.data.brats import VOLUME_SHAPE, unpack_mask
     from andi.evaluation.evaluate import read_score_csv, score_maps
     from andi.evaluation.patients import patient_records, patient_writer
-    from experiments.e1_inference import subject_ids, verify_saved_maps
+    from experiments.e1_inference import verify_map_arrays
     from experiments.e2_score import frozen_rows, summarize
 
-    fits = frozen_fits(calibration)
-    protocol = read_json(root / 'protocol.json')
-    conf = protocol['config'].copy()
-    split = protocol.get('split', 'test')
-    if split not in ('val', 'test'):
-        raise ValueError('Unsupported transfer split')
-    subjects = subject_ids({'split_csvs': {split: ROOT / f'splits/BraTS21/scans_{split}.csv'}}, split)
-    schedule = read_json(root / 'completed.json')['schedule']
-    configs = {schedule: SCHEDULES[schedule]}
-    design = read_json(root / 'maps/design.json')
-    if (design != dict(configs=configs, subjects=subjects) or protocol['schedules'] != configs
-            or protocol['subjects'] != subjects or protocol['draw_protocol'] != 'author-global-155-slices'
-            or protocol['seed'] != 73):
-        raise ValueError('Map producer differs from the frozen schedule or ordered cohort')
-    output = external_output(destination)
     checkpoint = protocol['checkpoint']['id']
-    config = OmegaConf.create(dict(run=dict(subjects=dict(test=subjects), evaluation_id=output.name),
-                                   experiment=dict(kernels=[5], checkpoint_id=checkpoint), evaluation=conf))
+    configs = {schedule: SCHEDULES[schedule]}
+    conf = OmegaConf.to_container(config.evaluation, resolve=True)
+    label_digest = hashlib.sha256()
     scores = torch.empty((len(subjects), *VOLUME_SHAPE), dtype=torch.float32)
     labels = torch.empty_like(scores, dtype=torch.bool)
     times = []
     for row, subject in enumerate(subjects):
         path = root / 'maps' / f'{subject}.npz'
-        verify_saved_maps(path, configs)
         with np.load(path, allow_pickle=False) as case:
+            verify_map_arrays(case, configs, path)
+            label_digest.update(case['label'].tobytes())
             scores[row] = torch.from_numpy(case[schedule])
             labels[row] = torch.from_numpy(unpack_mask(case['label'], VOLUME_SHAPE))
-        times.append(read_json(path.with_suffix('.json'))['inference_s'])
+        timing = read_json(path.with_suffix('.json'))
+        if timing['subject'] != subject:
+            raise ValueError('Timing record differs from map subject')
+        times.append(timing['inference_s'])
     if not np.all(np.isfinite(times)) or min(times) <= 0:
         raise ValueError('Incomplete prediction timing')
-    conf.update(output=str(output / 'ANDi.csv'), output_mf=str(output / 'ANDi_mf5.csv'), kernel_size=5)
-    rows = list(frozen_rows(config, scores, labels, fits))
+    rows = list(frozen_rows(config, scores, labels, fits, subjects))
     with patient_writer(output / 'patients.csv', subjects) as writer:
         writer.writerows(rows)
 
@@ -70,18 +78,66 @@ def replay(root, calibration, destination, allocation):
                 rows.extend(paired)
 
         score_maps(scores, labels, conf, patients=collect)
-    write_json(output / 'results.json', dict(producer=protocol, calibration_sha256=CALIBRATION,
-               allocation=allocation, schedule=schedule, median_prediction_s=float(np.median(times)),
-               original=read_score_csv(conf, output / 'ANDi_mf5.csv'), metrics=summarize(rows, [5], fits)))
+    metrics = summarize(rows, [5], fits)
+    original = read_score_csv(conf, Path(conf['output_mf']))
+    metrics.update(original)
+    immutable_json(output / 'results.json', dict(producer=protocol, calibration_sha256=CALIBRATION,
+                   schedule=schedule, median_prediction_s=float(np.median(times)), original=original,
+                   preflight=config.experiment.preflight, evaluation_id=config.run.evaluation_id,
+                   patients_sha256=digest(output / 'patients.csv'), labels_sha256=label_digest.hexdigest(),
+                   metrics=metrics))
+    complete_evaluation(output, metrics, output / 'patients.csv', {protocol['split']: len(subjects)})
+    return metrics
 
 
-def main():
-    parser = argparse.ArgumentParser(description='Replay frozen pooled and hyperintense E2 thresholds against Yen')
-    parser.add_argument('--inference', required=True, type=Path)
-    parser.add_argument('--calibration', required=True, type=Path)
-    parser.add_argument('--output', required=True, type=Path)
-    args = parser.parse_args()
-    replay(args.inference, args.calibration, args.output, require_allocation())
+def run(config, overrides, allocation):
+    from andi.evaluation.author import author_development_test
+
+    exp = config.experiment
+    if config.run.experiment != 'threshold_transfer' or exp.action != 'replay' or type(exp.preflight) is not bool:
+        raise ValueError('Select threshold replay with an explicit preflight setting')
+    root = Path(exp.inference)
+    protocol = read_json(root / 'protocol.json')
+    split = protocol['split']
+    if split not in ('val', 'test') or protocol['preflight'] != exp.preflight:
+        raise ValueError('Select a matching inference split and preflight mode')
+    development, test = author_development_test(config)
+    subjects = development if split == 'val' else test
+    if exp.preflight:
+        if split != 'val':
+            raise ValueError('Use validation for preflight')
+        subjects = subjects[:1]
+    freeze_subject_roles(config, {split: subjects})
+    config.evaluation.path_to_csv = config.data.validation_split if split == 'val' else config.data.test_split
+    config.experiment.checkpoint_id = protocol['checkpoint']['id']
+    config.evaluation.model = protocol['config']['model']
+    config.run.checkpoint_role = protocol['checkpoint']['role']
+    config = validate(config, check_inputs=False)
+    validate_author_settings(config.evaluation, overrides={'workers': 0})
+    attempt = prepare_experiment_attempt(config, overrides, allocation)
+    with validated_attempt(config, attempt) as outcome:
+        require_completed(root)
+        meta = read_json(root / 'attempt.json')
+        done = read_json(root / 'completed.json')
+        schedule = done['schedule']
+        configs = {schedule: SCHEDULES[schedule]}
+        if (read_json(root / 'maps/design.json') != dict(configs=configs, subjects=subjects)
+                or protocol['subjects'] != subjects or done['subjects'] != len(subjects)
+                or protocol['schedules'] != configs or protocol['draw_protocol'] != config.run.draw_protocol
+                or protocol['seed'] != config.run.seed or config.data.path != protocol['config']['dataset_path']
+                or meta['run_id'] != protocol['run_id'] or meta['attempt_id'] != protocol['attempt_id']
+                or meta['source_revision'] != protocol['source']
+                or Path(exp.inputs.anomaly_maps) != root / 'maps' or Path(exp.inputs.provenance) != root / 'protocol.json'
+                or list(exp.kernels) != [5]):
+            raise ValueError('Inference design or recorded identity differs')
+        validate_author_settings(protocol['config'], overrides={'workers': 0})
+        fits = frozen_fits(Path(exp.inputs.calibration))
+        with evaluation_execution(attempt, config) as evaluation:
+            metrics = score(config, root, protocol, subjects, schedule, fits, evaluation)
+            outcome.update(evaluation=str(evaluation), metrics=metrics)
+
+
+main = experiment_main('threshold_transfer', run)
 
 
 if __name__ == '__main__':
