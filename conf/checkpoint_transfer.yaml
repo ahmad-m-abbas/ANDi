@@ -1,0 +1,11 @@
+defaults:
+  - schedule_transfer
+  - _self_
+run:
+  experiment: checkpoint_transfer
+  checkpoint_role: ???
+  selection_rule: matched dense validation MF5 Yen Dice
+experiment:
+  local_record_group: 10-matched-checkpoint-transfer
+  ema_record: ???
+  validation_results: []

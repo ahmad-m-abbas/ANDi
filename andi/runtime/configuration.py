@@ -136,7 +136,7 @@ def absolute_path(value, output=False):
 def validate_run(config):
     for key in ('experiment', 'run_id', 'attempt_id', 'evaluation_id'):
         identifier(config.run[key])
-    if config.run.experiment not in ('infrastructure', 'e2', 'e3', 'e4', 'e5', 'e6', 'schedule_transfer', 'threshold_transfer'):
+    if config.run.experiment not in ('infrastructure', 'e2', 'e3', 'e4', 'e5', 'e6', 'schedule_transfer', 'threshold_transfer', 'checkpoint_transfer'):
         raise ValueError('Unsupported experiment')
     for key in ('checkpoint_role', 'selection_rule', 'draw_protocol'):
         if not config.run[key].strip():
