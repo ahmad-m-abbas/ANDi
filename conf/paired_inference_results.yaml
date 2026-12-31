@@ -1,0 +1,9 @@
+defaults:
+  - infrastructure
+  - author_replay: default
+  - override experiment: paired_inference_results
+  - _self_
+run:
+  experiment: paired_inference_results
+  checkpoint_role: paired-comparison
+  selection_rule: all frozen schedules and eligible checkpoints

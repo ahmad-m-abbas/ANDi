@@ -136,7 +136,8 @@ def absolute_path(value, output=False):
 def validate_run(config):
     for key in ('experiment', 'run_id', 'attempt_id', 'evaluation_id'):
         identifier(config.run[key])
-    if config.run.experiment not in ('infrastructure', 'e2', 'e3', 'e4', 'e5', 'e6', 'schedule_transfer', 'threshold_transfer', 'checkpoint_transfer'):
+    if config.run.experiment not in ('infrastructure', 'e2', 'e3', 'e4', 'e5', 'e6', 'schedule_transfer',
+                                     'threshold_transfer', 'checkpoint_transfer', 'paired_inference_results'):
         raise ValueError('Unsupported experiment')
     for key in ('checkpoint_role', 'selection_rule', 'draw_protocol'):
         if not config.run[key].strip():
@@ -166,6 +167,9 @@ def validate_subjects(config):
 
 def required_inputs(config):
     action = config.experiment.action
+    if action == 'compare' and config.run.experiment == 'paired_inference_results':
+        return [(p, 'directory') for p in config.experiment.replays] + [
+            (config.experiment.e1_component_summary, 'file'), (config.data.test_split, 'file')]
     if action == 'prepare':
         return []
     if action == 'inference':
