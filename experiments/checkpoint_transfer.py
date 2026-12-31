@@ -1,47 +1,63 @@
 from pathlib import Path
 
+from andi.evaluation.archive import valid_checkpoint_digest
+from andi.evaluation.author import author_development_test
 from andi.runtime.artifacts import read_json
-from experiments.schedule_transfer import RELEASE, ROOT, digest
+from andi.runtime.entrypoint import experiment_main
+from experiments.schedule_transfer import RELEASE, SCHEDULES, digest, run_inference
+from experiments.threshold_transfer import read_replay_result
+
+CONTROLS = {
+    'e4': {'augmentation-only': 'baseline', 'consistency': 'augmentation-only'},
+    'e5': {'nll': 'mse', 'hybrid': 'mse'},
+    'e6': {'feature': 'baseline', 'sensitivity': 'baseline', 'combined': 'baseline'},
+}
 
 
-def validation_record(path):
-    import csv
-
-    record = read_json(path)
-    producer = record['producer']
-    with (ROOT / 'splits/BraTS21/scans_val.csv').open() as stream:
-        development = [row['BraTS21ID'] for row in csv.DictReader(stream)]
-    if (producer.get('split') != 'val' or producer['subjects'] != development
-            or record['schedule'] != 'baseline' or producer['seed'] != 73
-            or producer['draw_protocol'] != 'author-global-155-slices'):
-        raise ValueError('Checkpoint selection requires matched dense validation replay')
-    score = record['original']['dice']
-    if not 0 <= score <= 1:
-        raise ValueError('Invalid validation Dice')
-    return producer, score
-
-
-def eligible(args, identity):
-    candidate, control, released = map(validation_record, args.validation_results)
-    chosen, score = candidate
-    reference, reference_score = control
-    original, original_score = released
-    matched = reference['checkpoint']
-    if (chosen['checkpoint']['sha256'] == matched['sha256']
-            or matched['stage'] != chosen['checkpoint']['stage']
-            or matched['role'] != chosen['checkpoint']['role']
-            or original['checkpoint']['sha256'] != RELEASE
-            or matched['arm'] not in {'baseline', 'augmentation-only', 'mse'}
-            or any(p['config']['dataset_path'] != str(args.data.resolve())
-                   for p in (chosen, reference, original))
-            or score <= max(reference_score, original_score)):
-        raise ValueError('Candidate must improve dense validation MF5 Yen Dice over both references')
-    if identity not in (chosen['checkpoint'], matched):
-        raise ValueError('Use the eligible candidate or its matched control')
-    return [dict(path=str(p.resolve()), sha256=digest(p)) for p in args.validation_results]
+def eligible(config, identity):
+    development, _ = author_development_test(config)
+    paths = [Path(p) for p in config.experiment.validation_results]
+    if len(paths) != 3:
+        raise ValueError('Provide candidate, matched control and released dense validation evaluations')
+    proofs = []
+    labels = backend = None
+    for path in paths:
+        result = read_replay_result(path)
+        producer = result['producer']
+        score = result['original']['dice']
+        if (result['preflight'] or producer['split'] != 'val' or producer['subjects'] != development
+                or result['schedule'] != 'baseline' or producer['schedules'] != {'baseline': SCHEDULES['baseline']}
+                or producer['draw_protocol'] != config.run.draw_protocol or producer['seed'] != config.run.seed
+                or config.data.path != producer['config']['dataset_path'] or not 0 <= score <= 1):
+            raise ValueError('Require full matched dense validation MF5 Yen Dice')
+        if proofs and (labels != result['labels_sha256'] or backend != producer['backend']):
+            raise ValueError('Validation label order or inference backend differs')
+        labels, backend = result['labels_sha256'], producer['backend']
+        proofs.append(dict(**producer['checkpoint'], evaluation=str(path), validation_dice=score,
+                           result_sha256=digest(path / 'results.json')))
+    candidate, control, released = proofs
+    if (candidate['stage'] != control['stage'] or candidate['role'] != control['role']
+            or CONTROLS[candidate['stage']].get(candidate['arm']) != control['arm']
+            or len({p['sha256'] for p in proofs}) != 3 or released['sha256'] != RELEASE
+            or candidate['validation_dice'] <= max(control['validation_dice'], released['validation_dice'])
+            or not any(all(p.get(k) == v for k, v in identity.items()) for p in [candidate, control])):
+        raise ValueError('Test requires a qualifying candidate or its exact matched control')
+    return proofs
 
 
-def load_ema(conf, identity):
+def checkpoint_identity(config):
+    record = read_json(Path(config.experiment.ema_record))
+    identity = {k: record[k] for k in ('stage', 'arm', 'role', 'id', 'sha256')}
+    controls = CONTROLS[identity['stage']]
+    if (identity['arm'] not in set(controls).union(controls.values())
+            or identity['role'] not in ('selected-ema', 'endpoint-ema') or not identity['id']
+            or identity['role'] != config.run.checkpoint_role or not valid_checkpoint_digest(identity['sha256'])
+            or digest(Path(config.evaluation.model)) != identity['sha256'] or identity['sha256'] == RELEASE):
+        raise ValueError('Use the pinned stage, arm and EMA role')
+    return identity, eligible(config, identity) if config.experiment.split == 'test' else []
+
+
+def load_ema(config, conf, identity, attempt):
     import torch
     from andi.diffusion.process import Diffusion
     from andi.models.unet import UNet
@@ -62,3 +78,17 @@ def load_ema(conf, identity):
         model.outc = mean
     diffusion = Diffusion(conf['noise_steps'], conf['size'], conf['beta_start'], conf['beta_end'], device)
     return model.to(device).eval(), diffusion
+
+
+
+def run(config, overrides, allocation):
+    if config.run.experiment != 'checkpoint_transfer':
+        raise ValueError('Select checkpoint transfer')
+    run_inference(config, overrides, allocation, checkpoint_identity=checkpoint_identity, load_model=load_ema)
+
+
+main = experiment_main('checkpoint_transfer', run)
+
+
+if __name__ == '__main__':
+    main()

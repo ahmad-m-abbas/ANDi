@@ -1,0 +1,10 @@
+defaults:
+  - infrastructure
+  - author_replay: default
+  - override experiment: schedule_transfer
+  - _self_
+run:
+  experiment: schedule_transfer
+evaluation:
+  path_to_csv: ${experiment.split_paths[${experiment.split}]}
+  workers: 0
