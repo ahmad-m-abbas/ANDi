@@ -31,7 +31,10 @@ def read_replay_result(directory):
     require_completed(directory)
     meta = read_json(directory / 'evaluation.json')
     result = read_json(directory / 'results.json')
+    recorded = read_json(directory / 'metrics.json')['metrics']
     if (meta['experiment'] != 'threshold_transfer' or meta['evaluation_id'] != result['evaluation_id']
+            or recorded != result['metrics'] or result['calibration_sha256'] != CALIBRATION
+            or any(recorded.get(k) != v for k, v in result['original'].items())
             or result['patients_sha256'] != digest(directory / 'patients.csv')):
         raise ValueError('Replay identity or patient output differs')
     return result
@@ -55,11 +58,12 @@ def score(config, root, protocol, subjects, schedule, fits, output):
     times = []
     for row, subject in enumerate(subjects):
         path = root / 'maps' / f'{subject}.npz'
-        with np.load(path, allow_pickle=False) as case:
-            verify_map_arrays(case, configs, path)
-            label_digest.update(case['label'].tobytes())
-            scores[row] = torch.from_numpy(case[schedule])
-            labels[row] = torch.from_numpy(unpack_mask(case['label'], VOLUME_SHAPE))
+        with np.load(path, allow_pickle=False) as saved:
+            case = {name: saved[name] for name in saved.files}
+        verify_map_arrays(case, configs, path)
+        label_digest.update(case['label'].tobytes())
+        scores[row] = torch.from_numpy(case[schedule])
+        labels[row] = torch.from_numpy(unpack_mask(case['label'], VOLUME_SHAPE))
         timing = read_json(path.with_suffix('.json'))
         if timing['subject'] != subject:
             raise ValueError('Timing record differs from map subject')
