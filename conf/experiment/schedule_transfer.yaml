@@ -1,0 +1,8 @@
+action: inference
+local_record_group: 08-frozen-schedule-inference
+schedule: ???
+split: test
+preflight: false
+split_paths:
+  val: ${data.validation_split}
+  test: ${data.test_split}
