@@ -1,0 +1,10 @@
+defaults:
+  - infrastructure
+  - author_replay: default
+  - override experiment: threshold_transfer
+  - _self_
+run:
+  experiment: threshold_transfer
+  selection_rule: frozen E2 pooled and hyper thresholds
+evaluation:
+  workers: 0

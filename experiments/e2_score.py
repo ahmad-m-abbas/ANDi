@@ -19,10 +19,10 @@ def threshold_method(fit, rule):
     return f'{fit}/{rule}' if fit else rule
 
 
-def frozen_rows(config, maps, labels, fits):
+def frozen_rows(config, maps, labels, fits, subjects=None):
     structure = dilation(config)
     evaluation_id, checkpoint_id = config.run.evaluation_id, config.experiment.checkpoint_id
-    for subject, raw, truth in zip(config.run.subjects.test, maps, labels):
+    for subject, raw, truth in zip(config.run.subjects.test if subjects is None else subjects, maps, labels):
         for index, kernel in enumerate(config.experiment.kernels):
             scores = filter_scores(raw.numpy(), kernel)
             for fit, thresholds in fits.items():
