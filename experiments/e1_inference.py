@@ -94,17 +94,21 @@ def infer_subject(conf, model, diffusion, root, dataset, row, subject, configs, 
 
 def verify_saved_maps(path, configs, calibration=False):
     with np.load(path, allow_pickle=False) as saved:
-        if calibration:
-            if saved['logs'].shape != (len(configs['baseline']), 4, 8192):
-                raise ValueError(f'Incomplete calibration sample: {path}')
-        else:
-            if set(saved.files) != set(configs) | {'label'}:
-                raise ValueError(f'Incomplete schedule coverage: {path}')
-            for name in configs:
-                if saved[name].shape != SHAPE or saved[name].dtype != np.float32 or not np.isfinite(saved[name]).all():
-                    raise ValueError(f'Invalid map: {path}, {name}')
-            if saved['label'].shape != ((np.prod(SHAPE) + 7) // 8,):
-                raise ValueError(f'Incomplete label: {path}')
+        verify_map_arrays(saved, configs, path, calibration)
+
+
+def verify_map_arrays(saved, configs, path, calibration=False):
+    if calibration:
+        if saved['logs'].shape != (len(configs['baseline']), 4, 8192):
+            raise ValueError(f'Incomplete calibration sample: {path}')
+    else:
+        if set(saved) != set(configs) | {'label'}:
+            raise ValueError(f'Incomplete schedule coverage: {path}')
+        for name in configs:
+            if saved[name].shape != SHAPE or saved[name].dtype != np.float32 or not np.isfinite(saved[name]).all():
+                raise ValueError(f'Invalid map: {path}, {name}')
+        if saved['label'].shape != ((np.prod(SHAPE) + 7) // 8,):
+            raise ValueError(f'Incomplete label: {path}')
 
 
 def preflight(conf, model, diffusion, output):
