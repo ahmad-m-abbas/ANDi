@@ -1,0 +1,14 @@
+arm: baseline
+study: unet-regularization-ca40366-mb64
+beta: 0
+gamma: 0
+selected:
+  sha256: d2f85a623fdb14374428f4bcc34a64746f49645550e40e419419b22b18f5b645
+  step: 84937
+  node_maps: /local/nvme/s92aabba/unet-regularization-ca40366-mb64/beta-0-gamma-0/313716
+endpoint:
+  sha256: 769fafb0e2481b732ba43f48113dc7545123ddc6b2e87eee38868a4e9a2acf68
+  step: 125512
+  node_maps: /local/nvme/s92aabba/andi-e6-baseline-final/314450
+  source: /home/s92aabba/ANDi/results/unet-regularization-ca40366-mb64/training/beta-0-gamma-0/segment-d56767e5c9ca/checkpoints/step-000125512-000270.pt
+  source_sha256: a26e26ae3c7e80c68323c46c960f9472fe0342f6b629ccb930be242b8186ad0b

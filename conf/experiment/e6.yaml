@@ -1,0 +1,13 @@
+action: replay
+local_record_group: 07-e6
+kernels: ${author_replay.kernels}
+audit_only: false
+brain_only: true
+score: original
+results_root: /home/s92aabba/ANDi/results
+study: ${experiment.results_root}/${experiment.archive.study}
+trial: beta-${experiment.archive.beta}-gamma-${experiment.archive.gamma}
+report: ${experiment.study}/${experiment.checkpoint.report}
+inputs:
+  anomaly_maps: ${experiment.checkpoint.node_maps}/original/maps
+  provenance: ${experiment.report}/original/evaluation.json

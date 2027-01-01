@@ -1,16 +1,16 @@
 import hashlib
 import json
-import math
 from pathlib import Path
 
 import numpy as np
 from omegaconf import OmegaConf
 
-from andi.data.brats import MODALITIES, unpack_mask
+from andi.data.brats import MODALITIES
 from andi.evaluation.archive import valid_checkpoint_digest
 from andi.evaluation.author import (
     author_development_test, validate_author_kernels, validate_released_checkpoint_id,
 )
+from andi.evaluation.subject_archive import archived_cases
 from andi.evaluation.score_types import E5_SCORE_TYPES
 from andi.runtime.artifacts import read_json
 from andi.runtime.configuration import (
@@ -157,24 +157,3 @@ def archived_provenance(config):
     return dict(evaluation=record, calibration=calibration, storage=storage,
                 training_recipe_verification='not-applicable' if exp.arm == 'released' else 'deferred',
                 draw_protocol=E5_ARCHIVE_DRAW_PROTOCOL, draws='seed + ordered subject row; batch then timestep')
-
-
-def archived_cases(root, provenance, subjects, shape, score):
-    if read_json(root.parent / 'evaluation.json') != provenance:
-        raise ValueError('Node-local map manifest differs from the archived evaluation report')
-    paths = [root / f'{index:04d}.npz' for index in range(len(subjects))]
-    if {path.name for path in root.glob('*.npz')} != {path.name for path in paths}:
-        raise ValueError('Node-local map coverage differs from the ordered test cohort')
-    for subject, path in zip(subjects, paths):
-        with np.load(path, allow_pickle=False) as case:
-            values = case[score]
-            if (case['shape'].dtype.kind not in 'iu' or
-                    not np.array_equal(case['shape'], shape) or values.shape != shape or
-                    values.dtype != np.float32 or not np.isfinite(values).all() or
-                    (score != 'nll' and (values < 0).any())):
-                raise ValueError(f'Invalid archived score shape or values for {subject}')
-            labels, brain = (unpack_mask(case[key], shape) for key in ('label', 'brain'))
-            seconds = case['seconds'].item()
-            if not brain.any() or not math.isfinite(seconds) or seconds < 0:
-                raise ValueError(f'Invalid brain mask or timed inference record for {subject}')
-            yield values, labels, brain, seconds

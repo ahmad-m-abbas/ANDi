@@ -1,0 +1,20 @@
+defaults:
+  - infrastructure
+  - author_replay: default
+  - e6_archive@experiment.archive: baseline
+  - e6_checkpoint@experiment.checkpoint: selected
+  - override experiment: e6
+  - override objective: regularization
+  - override training_profile: e6
+  - _self_
+run:
+  experiment: e6
+  checkpoint_role: ${experiment.checkpoint.role}
+  selection_rule: ${experiment.checkpoint.rule}
+  draw_protocol: archived-e6-subject-8-slices
+evaluation:
+  model: ${experiment.checkpoint.path}
+  size_splits: 8
+training:
+  epochs: 232
+  workers: 0

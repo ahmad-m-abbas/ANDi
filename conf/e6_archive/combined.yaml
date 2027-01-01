@@ -1,0 +1,14 @@
+arm: combined
+study: unet-regularization-sa4-fresh-20261204
+beta: 0.0002
+gamma: 300000
+selected:
+  sha256: f05467bc33b90764aa29d25ea307a056c81ab9be27cc31a1d76e7173fb57bc2c
+  step: 117397
+  node_maps: /local/nvme/s92aabba/unet-regularization-sa4-fresh-20261204/beta-0.0002-gamma-300000/316439
+endpoint:
+  sha256: d90f6392c5e52ee6cdd9ed565a03b14c8502429234a1ca3d03cd047a75cf33ba
+  step: 125512
+  node_maps: /local/nvme/s92aabba/andi-e6-combined-final/316821
+  source: /home/s92aabba/ANDi/results/unet-regularization-sa4-fresh-20261204/training/beta-0.0002-gamma-300000/segment-89c63b95999d/checkpoints/step-000125512-000017.pt
+  source_sha256: be6721598b6087610183c4c4ea168a79b579b1a88fc5ca0cbdef4e6066bf6ca7

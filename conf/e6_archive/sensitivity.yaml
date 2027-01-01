@@ -1,0 +1,14 @@
+arm: sensitivity
+study: unet-regularization-sa4-fresh-20261204
+beta: 0
+gamma: 300000
+selected:
+  sha256: 6b2469471c30c00dc1a3046497e1566f8a1ee7e634d563ddf938e6e7ec8a8435
+  step: 87642
+  node_maps: /local/nvme/s92aabba/unet-regularization-sa4-fresh-20261204/beta-0-gamma-300000/315391
+endpoint:
+  sha256: 0e745d9567ed37bf1888fa9853186531d768455749902684a99deead277dfcb0
+  step: 125512
+  node_maps: /local/nvme/s92aabba/andi-e6-sensitivity-final/316820
+  source: /home/s92aabba/ANDi/results/unet-regularization-sa4-fresh-20261204/training/beta-0-gamma-300000/segment-89f8a3af0334/checkpoints/step-000125512-000015.pt
+  source_sha256: 0aa7cde31a8a5dedac71807a72161e085a0fd74870892aa0df728cbd2e6446ca

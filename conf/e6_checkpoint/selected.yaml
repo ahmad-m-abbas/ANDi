@@ -1,0 +1,8 @@
+role: selected-ema
+rule: minimum epoch EMA healthy-validation noise-prediction MSE
+id: ${experiment.archive.arm}-selected-${experiment.checkpoint.step}
+report: reports/${experiment.trial}
+path: ${experiment.report}/selected_ema_ckpt.pt
+step: ${experiment.archive.selected.step}
+sha256: ${experiment.archive.selected.sha256}
+node_maps: ${experiment.archive.selected.node_maps}

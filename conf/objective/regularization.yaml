@@ -1,0 +1,4 @@
+_target_: andi.objectives.e6.regularization_loss
+_partial_: true
+beta: ${experiment.archive.beta}
+gamma: ${experiment.archive.gamma}

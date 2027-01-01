@@ -1,0 +1,8 @@
+name: archived-fresh-four-arm
+provenance: frozen regularization trainer with logical-batch corruption before splitting
+microbatch_size: 64
+seed: 2026
+shuffle_seed: 2027
+validation_seed: 2029
+augmentation_seed: 2028
+ema_warmup_updates: 2000
