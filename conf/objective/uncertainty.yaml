@@ -1,0 +1,6 @@
+_target_: andi.objectives.e5.uncertainty_loss
+_partial_: true
+loss_type: mse
+hybrid_mse_weight: 0.1
+log_variance_min: -8.0
+log_variance_max: 4.0

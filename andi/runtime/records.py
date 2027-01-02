@@ -148,11 +148,12 @@ def prepare_run(config, overrides, source=None, patch='', allocation=None, comma
     return attempt
 
 
-def prepare_experiment_attempt(config, overrides, allocation):
+def prepare_experiment_attempt(config, overrides, allocation, *, module=None):
     source, patch = resolve_source(config, None, '')
     if source['dirty'] or patch:
         raise ValueError('Deploy a reviewed clean revision')
-    command = [sys.executable, '-u', '-m', f'experiments.{config.run.experiment}', *sys.argv[1:]]
+    module = module or f'experiments.{config.run.experiment}'
+    command = [sys.executable, '-u', '-m', module, *sys.argv[1:]]
     return prepare_run(config, overrides, source=source, allocation=allocation, command=command)
 
 

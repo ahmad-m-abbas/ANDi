@@ -1,0 +1,20 @@
+defaults:
+  - infrastructure
+  - override experiment: e5_fresh
+  - override model: uncertainty
+  - override objective: uncertainty
+  - _self_
+run:
+  experiment: e5
+  checkpoint_role: fresh-training
+  selection_rule: minimum fixed healthy validation noise MSE at pass boundaries
+  draw_protocol: matched-pyramidal-batch64
+objective:
+  loss_type: ${experiment.arm}
+training:
+  batch_size: 64
+  dataset_path: ${data.path}
+  run_name: ${run.run_id}
+hydra:
+  sweep:
+    dir: .

@@ -1,0 +1,16 @@
+root: /home/s92aabba/ANDi/results/e5-control
+draw_protocol: archived-e5-subject-8-slices
+slice_batch: 8
+selection_rule: minimum fixed healthy validation noise MSE
+checkpoint_role: selected-ema
+phase: raw
+calibration:
+  id: null
+  seed: 10073
+  max_slices: 128
+report: ${experiment.archive.root}/reports-a40/${experiment.archive.arm}
+map_root: /local/nvme/s92aabba/andi-e5-a40/${experiment.archive.job}
+storage: ${experiment.archive.report}/storage-${experiment.archive.job}.json
+maps: ${experiment.archive.map_root}/${experiment.archive.phase}/maps
+provenance: ${experiment.archive.report}/${experiment.archive.phase}/evaluation.json
+loss_type: ${experiment.archive.arm}

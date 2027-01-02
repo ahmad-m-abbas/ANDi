@@ -1,0 +1,18 @@
+defaults:
+  - infrastructure
+  - author_replay: default
+  - e5_archive@experiment.archive: mse
+  - override experiment: e5
+  - override objective: uncertainty
+  - override model: uncertainty
+  - _self_
+run:
+  experiment: e5
+  checkpoint_role: ${experiment.archive.checkpoint_role}
+  selection_rule: ${experiment.archive.selection_rule}
+  draw_protocol: ${experiment.archive.draw_protocol}
+objective:
+  loss_type: ${experiment.archive.loss_type}
+evaluation:
+  model: ${experiment.checkpoint.path}
+  size_splits: ${experiment.slice_batch}

@@ -1,0 +1,17 @@
+action: replay
+local_record_group: 06-e5
+slice_batch: ${experiment.archive.slice_batch}
+kernels: ${author_replay.kernels}
+arm: ${experiment.archive.arm}
+score: original
+variance: ${experiment.archive.phase}
+brain_only: false
+audit_only: false
+checkpoint:
+  id: ${experiment.archive.checkpoint_id}
+  path: ${experiment.archive.checkpoint_path}
+  recorded_digest: ${experiment.archive.checkpoint_digest}
+inputs:
+  anomaly_maps: ${experiment.archive.maps}
+  provenance: ${experiment.archive.provenance}
+  storage: ${experiment.archive.storage}

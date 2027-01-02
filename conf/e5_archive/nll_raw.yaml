@@ -1,0 +1,8 @@
+defaults:
+  - legacy
+  - _self_
+arm: nll
+job: 311676
+checkpoint_id: nll-seed2026
+checkpoint_path: ${experiment.archive.root}/training/nll/e5-nll-seed2026-be287a4e/selected_ema_ckpt.pt
+checkpoint_digest: b594d1d1395f72ce81cc62c3a6ad0029914e3ff830d19aad2dc225fe56afda92
