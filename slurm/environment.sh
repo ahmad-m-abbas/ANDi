@@ -2,10 +2,17 @@
 set -eo pipefail
 module purge
 unset PYTHONPATH PYTHONHOME
-module unuse /software/easybuild-AMD_A100/modules/all
-module use /software/easybuild-INTEL_A40/modules/all
+if [[ ${ANDI_MODULE_FAMILY:-a40} == a100 ]]; then
+    module unuse /software/easybuild-INTEL_A40/modules/all
+    module use /software/easybuild-AMD_A100/modules/all
+    andi_environment=/home/s92aabba/venvs/andi-a100
+else
+    module unuse /software/easybuild-AMD_A100/modules/all
+    module use /software/easybuild-INTEL_A40/modules/all
+    andi_environment=/home/s92aabba/venvs/andi
+fi
 module load PyTorch/2.1.2-foss-2023a-CUDA-12.1.1
-source /home/s92aabba/venvs/andi/bin/activate
+source "$andi_environment/bin/activate"
 andi_site_packages=$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
 export PYTHONPATH="$andi_site_packages${PYTHONPATH:+:$PYTHONPATH}"
 export OMP_NUM_THREADS=4 MPLBACKEND=Agg PYTHONDONTWRITEBYTECODE=1

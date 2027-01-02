@@ -1,0 +1,19 @@
+action: training
+local_record_group: 06-e5
+arm: ???
+training_run: ${run.run_id}
+training_seed: 2026
+order_seed: 2027
+selection_seed: 2029
+selection_slices: 256
+calibration_seed: 10073
+calibration_slices: 128
+slice_batch: 16
+kernels: [0, 3, '${evaluation.kernel_size}']
+segment_seconds: 77400
+checkpoint_every: 1000
+log_every: 100
+expected_training_slices: 69190
+checkpoint:
+  id: ${experiment.training_run}-selected-ema
+  path: ${run.output_root}/e5/${experiment.training_run}/selected-ema.pt

@@ -61,10 +61,16 @@ def accumulate_uncertainty(totals, noise, mean, log_variance, log_scale):
 
 @torch.inference_mode()
 def score_slices(model, diffusion, images, steps, generator, config, score_types, *,
-                 log_scale=None, variance_map=False):
+                 log_scale=None, variance_map=False, paired_log_scale=None):
     steps = tuple(steps)
     channels, uncertainty = score_channels(images, steps, config, score_types, log_scale, variance_map)
     totals = {name: torch.zeros_like(images) for name in channels}
+    paired_totals = {}
+    if paired_log_scale is not None:
+        if log_scale is not None or not {"standardized", "nll"}.issubset(totals):
+            raise ValueError("Paired calibration requires raw standardized and NLL scores")
+        score_channels(images, steps, config, ("standardized", "nll"), paired_log_scale, False)
+        paired_totals = {name: torch.zeros_like(images) for name in ("standardized", "nll")}
     for index, step in enumerate(steps):
         noisy, noise, t = gaussian_input(diffusion, images, step, generator)
         if config is None:
@@ -76,8 +82,11 @@ def score_slices(model, diffusion, images, steps, generator, config, score_types
         if uncertainty:
             scale = log_scale[index] if log_scale is not None else None
             accumulate_uncertainty(totals, noise, mean, log_variance, scale)
-    for name, total in totals.items():
-        total.div_(len(steps))
-        if name in ("original", "standardized"):
-            total.exp_()
-    return totals
+        if paired_totals:
+            accumulate_uncertainty(paired_totals, noise, mean, log_variance, paired_log_scale[index])
+    for accumulator in (totals, paired_totals):
+        for name, total in accumulator.items():
+            total.div_(len(steps))
+            if name in ("original", "standardized"):
+                total.exp_()
+    return totals | {f"calibrated-{name}": total for name, total in paired_totals.items()}

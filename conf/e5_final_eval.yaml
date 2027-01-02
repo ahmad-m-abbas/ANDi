@@ -1,0 +1,12 @@
+defaults:
+  - e5_train
+  - _self_
+run:
+  checkpoint_role: selected-ema
+  draw_protocol: e5-fresh-paired-gaussian
+experiment:
+  action: inference
+  training_run: ???
+evaluation:
+  model: ${experiment.checkpoint.path}
+  size_splits: ${experiment.slice_batch}
